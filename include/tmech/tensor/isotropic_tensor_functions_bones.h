@@ -12,6 +12,17 @@
 namespace detail {
 
 struct sqrt_{
+    // Arbitrary-order scalar derivative used by confluent divided differences.
+    // Peter Lenz, transferred from NumSim CAS / Codegen with BSD-3-Clause authorization.
+    template<typename T>
+    static inline T derivative(T const& value, std::size_t order){
+        if(order == 0) return apply(value);
+        T coefficient{1};
+        for(std::size_t j = 0; j < order; ++j)
+            coefficient *= T(0.5) - static_cast<T>(j);
+        return coefficient * std::pow(value, T(0.5) - static_cast<T>(order));
+    }
+
     template<typename  T>
     static constexpr inline auto apply(T const& value){
         return std::sqrt(value);
@@ -29,6 +40,17 @@ struct sqrt_{
 };
 
 struct log{
+    // Arbitrary-order scalar derivative used by confluent divided differences.
+    // Peter Lenz, transferred from NumSim CAS / Codegen with BSD-3-Clause authorization.
+    template<typename T>
+    static inline T derivative(T const& value, std::size_t order){
+        if(order == 0) return apply(value);
+        T factorial{1};
+        for(std::size_t j = 2; j < order; ++j) factorial *= static_cast<T>(j);
+        const T sign = (order - 1) % 2 == 0 ? T(1) : T(-1);
+        return sign * factorial / std::pow(value, static_cast<T>(order));
+    }
+
     template<typename  T>
     static constexpr inline auto apply(T const& value){
         return std::log(value);
@@ -46,6 +68,14 @@ struct log{
 };
 
 struct exp{
+    // Arbitrary-order scalar derivative used by confluent divided differences.
+    // Peter Lenz, transferred from NumSim CAS / Codegen with BSD-3-Clause authorization.
+    template<typename T>
+    static inline T derivative(T const& value, std::size_t order){
+        (void)order;
+        return apply(value);
+    }
+
     template<typename  T>
     static constexpr inline auto apply(T const& value){
         return std::exp(value);

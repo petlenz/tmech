@@ -53,6 +53,24 @@ eigen_decomposition_base<_Tensor, _Derived>::decompose() noexcept {
   return std::make_tuple(eigenvalues(), eigenvectors());
 }
 
+// Transferred ordering adapter: Peter Lenz, NumSim CAS / Codegen (BSD-3-Clause
+// transfer authorized by the copyright owner; see docs/spectral-migration.md).
+template <typename _Tensor, typename _Derived>
+inline auto eigen_decomposition_base<_Tensor, _Derived>::decompose_ascending() noexcept {
+  const auto [values, vectors] = decompose();
+  std::array<size_type, Dim> order{};
+  std::iota(order.begin(), order.end(), size_type{0});
+  std::sort(order.begin(), order.end(), [&](size_type a, size_type b) {
+    return values[a] < values[b];
+  });
+  eigen_decomposition_result<value_type, Dim> result;
+  for (size_type i = 0; i < Dim; ++i) {
+    result.eigenvalues[i] = values[order[i]];
+    result.eigenvectors[i] = vectors[order[i]];
+  }
+  return result;
+}
+
 template <typename _Tensor, typename _Derived>
 constexpr inline auto
 eigen_decomposition_base<_Tensor, _Derived>::decompose_eigenbasis() noexcept {

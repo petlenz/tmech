@@ -15,6 +15,12 @@
 #include "eigen_decomposition_eigenvalues_bones.h"
 #include "eigen_decomposition_eigenvalues_meat.h"
 
+// Ascending eigenpairs without changing the solver's native ordering or basis signs.
+template <typename Value, std::size_t Dim> struct eigen_decomposition_result {
+    std::array<Value, Dim> eigenvalues{};
+    std::array<tensor<Value, Dim, 1>, Dim> eigenvectors{};
+};
+
 namespace detail {
 
 // Forward declarations
@@ -60,6 +66,7 @@ public:
     eigen_decomposition_base(eigen_decomposition_base const &data) noexcept;
 
     constexpr inline auto decompose() noexcept;
+    inline auto decompose_ascending() noexcept;
     constexpr inline auto decompose_eigenbasis()noexcept;
 
     constexpr inline auto eigenvalues() const noexcept;
