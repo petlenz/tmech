@@ -32,7 +32,88 @@ template <std::size_t Dim> void check_decomposition(double separation) {
     }
     EXPECT_LT(tmech::norm(rebuilt-symmetric), 1e-12);
 }
+
+// A generic rotation, so no eigenvector is aligned with the coordinate axes.
+tmech::tensor<double, 3, 2> rotated_diagonal(double l0, double l1, double l2) {
+    const double s14{std::sqrt(14.)};
+    const tmech::tensor<double, 3, 1> n{1./s14, 2./s14, 3./s14};
+    const double c{std::cos(.7)}, s{std::sin(.7)};
+    tmech::tensor<double, 3, 2> K, D;
+    K(0,1)=-n(2); K(0,2)=n(1); K(1,0)=n(2); K(1,2)=-n(0); K(2,0)=-n(1); K(2,1)=n(0);
+    D(0,0)=l0; D(1,1)=l1; D(2,2)=l2;
+    const tmech::tensor<double, 3, 2> R{c*tmech::eye<double, 3, 2>() + s*K + (1-c)*tmech::otimes(n, n)};
+    return tmech::tensor<double, 3, 2>{R*D*tmech::trans(R)};
 }
+
+tmech::tensor<double, 3, 2> generic_direction() {
+    tmech::tensor<double, 3, 2> H;
+    H(0,0)=.3; H(1,1)=-1.1; H(2,2)=.7;
+    H(0,1)=H(1,0)=.5; H(0,2)=H(2,0)=-.2; H(1,2)=H(2,1)=.4;
+    return H;
+}
+
+// Largest |T(i) - T(i permuted by slots)| relative to the largest |T(i)|.
+template <std::size_t Dim, std::size_t R>
+double asymmetry(tmech::tensor<double, Dim, R> const& T, std::array<std::size_t, R> const& slots) {
+    double difference{0}, magnitude{0};
+    for (std::size_t flat=0; flat<T.size(); ++flat) {
+        std::array<std::size_t, R> index{};
+        std::size_t rest{flat};
+        for (std::size_t j=R; j-->0;) { index[j]=rest%Dim; rest/=Dim; }
+        std::size_t swapped{0};
+        for (std::size_t j=0; j<R; ++j) swapped = swapped*Dim + index[slots[j]];
+        difference = std::max(difference, std::abs(T.raw_data()[flat]-T.raw_data()[swapped]));
+        magnitude = std::max(magnitude, std::abs(T.raw_data()[flat]));
+    }
+    return difference/magnitude;
+}
+
+// Functions without series traits or closed-form kernels; they count samples.
+struct PlainLog {
+    static inline std::size_t first_samples{0}, second_samples{0};
+    double apply(double x) const { return std::log(x); }
+    double derivative(double x) const { ++first_samples; return 1./x; }
+    double second_derivative(double x) const { ++second_samples; return -1./(x*x); }
+};
+
+// Second derivative from a central difference of the first, noise about 1e-10.
+struct NoisyLog {
+    static inline std::size_t second_samples{0};
+    double apply(double x) const { return std::log(x); }
+    double derivative(double x) const { return 1./x; }
+    double second_derivative(double x) const {
+        ++second_samples;
+        const double h{1e-6*x};
+        return (1./(x+h)-1./(x-h))/(2*h);
+    }
+};
+
+struct Cubic {
+    double apply(double x) const { return x*x*x-x; }
+    double derivative(double x) const { return 3*x*x-1; }
+    double second_derivative(double x) const { return 6*x; }
+};
+
+// Log with a user-supplied first divided-difference kernel.
+struct KernelLog {
+    static inline std::size_t kernel_calls{0};
+    double apply(double x) const { return std::log(x); }
+    double derivative(double x) const { return 1./x; }
+    double second_derivative(double x) const { return -1./(x*x); }
+};
+}
+
+namespace tmech {
+template <>
+struct isotropic_divided_difference_traits<KernelLog>
+    : detail::isotropic_generic_divided_difference<KernelLog> {
+    template <typename Value>
+    static Value first([[maybe_unused]] KernelLog const& function, Value a, Value b) {
+        ++KernelLog::kernel_calls;
+        return isotropic_divided_difference_traits<isotropic_log>::first(isotropic_log{}, a, b);
+    }
+};
+} // namespace tmech
 
 TEST(SpectralNumerical, OrderedEigenpairsDistinctRepeatedAndNearRepeated) {
     for(double separation: {0., 1e-10, 1.}) {
@@ -119,11 +200,6 @@ TEST(SpectralNumerical, ClusteredAndSeparatedNodes) {
                 std::array{.99, 1., 1.01}), std::log1p(-1e-4)/2e-4, 1e-15);
 
     // Equal values at distinct points do not imply a derivative at the midpoint.
-    struct Cubic {
-        double apply(double x) const { return x*x*x-x; }
-        double derivative(double x) const { return 3*x*x-1; }
-        double second_derivative(double x) const { return 6*x; }
-    };
     EXPECT_DOUBLE_EQ(confluent_divided_difference(Cubic{}, std::array{-1.,1.}), 0.);
 }
 
@@ -151,4 +227,137 @@ TEST(SpectralNumerical, ThirdDerivativeMatchesChangeInSecond) {
     const auto third = tmech::log(A).derivative<3>();
     const tmech::tensor<double,2,6> action{tmech::dcontract(third,H)};
     EXPECT_LT(tmech::norm(action-(plus-minus)/(2*h)), 1e-8);
+}
+
+TEST(SpectralNumerical, ThirdDerivative3DMatchesChangeInSecondAndIsSymmetric) {
+    using Matrix = tmech::tensor<double,3,2>;
+    const Matrix H{generic_direction()};
+    const double h = 1e-5;
+    for_each_function([&](auto function) {
+        for (double gap : {1.5, 1e-6, 0.}) {
+            const Matrix A{rotated_diagonal(2., 2.+gap, 3.5)};
+            const tmech::tensor<double,3,6> plus{tmech::isotropic_tensor_function(Matrix{A+h*H}, function).second_derivative()};
+            const tmech::tensor<double,3,6> minus{tmech::isotropic_tensor_function(Matrix{A-h*H}, function).second_derivative()};
+            const auto third = tmech::isotropic_tensor_function(A, function).template derivative<3>();
+            const tmech::tensor<double,3,6> action{tmech::dcontract(third, H)};
+            const tmech::tensor<double,3,6> difference{(plus-minus)/(2*h)};
+            EXPECT_LT(tmech::norm(tmech::tensor<double,3,6>{action-difference})/tmech::norm(difference), 1e-8) << gap;
+            // Minor symmetry of every index pair, major symmetry of the directions.
+            EXPECT_LT(asymmetry(third, {1,0,2,3,4,5,6,7}), 1e-13) << gap;
+            EXPECT_LT(asymmetry(third, {0,1,3,2,4,5,6,7}), 1e-13) << gap;
+            EXPECT_LT(asymmetry(third, {0,1,2,3,5,4,6,7}), 1e-13) << gap;
+            EXPECT_LT(asymmetry(third, {0,1,2,3,4,5,7,6}), 1e-13) << gap;
+            EXPECT_LT(asymmetry(third, {0,1,4,5,2,3,6,7}), 1e-13) << gap;
+            EXPECT_LT(asymmetry(third, {0,1,2,3,6,7,4,5}), 1e-13) << gap;
+        }
+    });
+}
+
+TEST(SpectralNumerical, CachedEigenpairsMatchTensorInput3D) {
+    using Matrix = tmech::tensor<double,3,2>;
+    const Matrix A{rotated_diagonal(1.3, 2.1, 3.7)};
+    for_each_function([&](auto function) {
+        auto direct = tmech::isotropic_tensor_function(A, function);
+        auto cached = tmech::isotropic_tensor_function(
+            tmech::eigen_decomposition(A).decompose_ascending(), function);
+        const tmech::tensor<double,3,4> d1{direct.derivative()}, c1{cached.derivative()};
+        const tmech::tensor<double,3,6> d2{direct.second_derivative()}, c2{cached.second_derivative()};
+        const auto d3 = direct.template derivative<3>();
+        const auto c3 = cached.template derivative<3>();
+        EXPECT_LT(tmech::norm(tmech::tensor<double,3,2>{Matrix{direct}-Matrix{cached}}), 1e-14*tmech::norm(Matrix{direct}));
+        EXPECT_LT(tmech::norm(tmech::tensor<double,3,4>{d1-c1}), 1e-14*tmech::norm(d1));
+        EXPECT_LT(tmech::norm(tmech::tensor<double,3,6>{d2-c2}), 1e-14*tmech::norm(d2));
+        EXPECT_LT(tmech::norm(tmech::tensor<double,3,8>{d3-c3}), 1e-14*tmech::norm(d3));
+    });
+}
+
+TEST(SpectralNumerical, GeneralOrderPathMatchesFirstAndSecondDerivatives) {
+    const auto pairs = tmech::eigen_decomposition(rotated_diagonal(2., 2.+1e-6, 3.5)).decompose_ascending();
+    for_each_function([&](auto function) {
+        auto f = tmech::isotropic_tensor_function(pairs, function);
+        const tmech::tensor<double,3,4> d1{f.derivative()};
+        const tmech::tensor<double,3,6> d2{f.second_derivative()};
+        const auto g1 = tmech::detail::isotropic_derivative_from_eigenpairs<1>(function, pairs.eigenvalues, pairs.eigenvectors);
+        const auto g2 = tmech::detail::isotropic_derivative_from_eigenpairs<2>(function, pairs.eigenvalues, pairs.eigenvectors);
+        EXPECT_LT(tmech::norm(tmech::tensor<double,3,4>{d1-g1}), 1e-14*tmech::norm(d1));
+        EXPECT_LT(tmech::norm(tmech::tensor<double,3,6>{d2-g2}), 1e-14*tmech::norm(d2));
+    });
+}
+
+TEST(SpectralNumerical, IntegralFallbackIsAccurateAndBounded) {
+    using tmech::confluent_divided_difference;
+    // First order: subtraction of close values cancels, the derivative integral does not.
+    PlainLog::first_samples = 0;
+    const double first = confluent_divided_difference(PlainLog{}, std::array{2., 2.+1e-9});
+    EXPECT_GT(PlainLog::first_samples, 0u);
+    EXPECT_LE(PlainLog::first_samples, 16u);
+    EXPECT_NEAR(first, std::log1p(.5e-9)/1e-9, 1e-15);
+    // Second order: the triangle integral against the series of the built-in log.
+    const std::array points{2., 2.+1e-5, 2.+2e-5};
+    PlainLog::second_samples = 0;
+    const double second = confluent_divided_difference(PlainLog{}, points);
+    EXPECT_GT(PlainLog::second_samples, 0u);
+    EXPECT_LE(PlainLog::second_samples, 64u+5u);
+    const double reference = confluent_divided_difference(tmech::isotropic_log{}, points);
+    EXPECT_NEAR(second, reference, 1e-14*std::abs(reference));
+    // Noisy samples keep the fixed cost; the result keeps the accuracy of the samples.
+    NoisyLog::second_samples = 0;
+    const double noisy = confluent_divided_difference(NoisyLog{}, std::array{2., 2., 2.+1e-6});
+    EXPECT_LE(NoisyLog::second_samples, 64u+5u);
+    EXPECT_NEAR(noisy, confluent_divided_difference(tmech::isotropic_log{}, std::array{2., 2., 2.+1e-6}), 1e-8);
+    // The same bound holds for the tensor second derivative.
+    tmech::tensor<double,3,2> A;
+    A(0,0)=2.; A(1,1)=2.+1e-6; A(2,2)=3.;
+    NoisyLog::second_samples = 0;
+    const tmech::tensor<double,3,6> d2{tmech::isotropic_tensor_function(A, NoisyLog{}).second_derivative()};
+    EXPECT_LE(NoisyLog::second_samples, 27u*(64u+5u));
+    const tmech::tensor<double,3,6> exact{tmech::log(A).second_derivative()};
+    EXPECT_LT(tmech::norm(tmech::tensor<double,3,6>{d2-exact}), 1e-8*tmech::norm(exact));
+}
+
+TEST(SpectralNumerical, ExpOverflowBranches) {
+    using tmech::confluent_divided_difference;
+    // exp(710) overflows; exp(710)/3! does not.
+    const double third = confluent_divided_difference(tmech::isotropic_exp{}, std::array{710.,710.,710.,710.});
+    EXPECT_NEAR(third, std::exp(710.-std::log(6.)), 1e-12*third);
+    // exp(1420/2) overflows too; exp(1420)/200! does not.
+    const double high = confluent_divided_difference(tmech::isotropic_exp{}, std::vector<double>(201, 1420.));
+    EXPECT_TRUE(std::isfinite(high));
+    EXPECT_NEAR(high, std::exp(1420.-std::lgamma(201.)), 1e-11*high);
+    // First divided difference with an overflowing endpoint value.
+    const double first = confluent_divided_difference(tmech::isotropic_exp{}, std::array{700., 710.});
+    const double expected = std::exp(700.+std::log((std::exp(10.)-1.)/10.));
+    EXPECT_TRUE(std::isfinite(first));
+    EXPECT_NEAR(first, expected, 1e-12*expected);
+}
+
+TEST(SpectralNumerical, HigherOrderCapabilityIsCheckedAtCompileTime) {
+    // derivative<N> for N > 2 static_asserts on this trait.
+    static_assert(!tmech::detail::has_isotropic_confluent_derivatives<Cubic, double>::value);
+    static_assert(!tmech::detail::has_isotropic_confluent_derivatives<PlainLog, double>::value);
+    static_assert(tmech::detail::has_isotropic_confluent_derivatives<tmech::isotropic_log, double>::value);
+    static_assert(tmech::detail::has_isotropic_confluent_derivatives<tmech::isotropic_exp, float>::value);
+    static_assert(tmech::detail::has_isotropic_confluent_derivatives<tmech::isotropic_sqrt, double>::value);
+    // Orders one and two need only apply, derivative and second_derivative.
+    tmech::tensor<double,2,2> A{2.,.3,.3,1.};
+    EXPECT_TRUE(std::isfinite(tmech::isotropic_tensor_function(A, Cubic{}).second_derivative()(0,0,0,0,0,0)));
+}
+
+TEST(SpectralNumerical, NonfiniteEigenvaluesPropagateAtEveryOrder) {
+    auto pairs = tmech::eigen_decomposition(tmech::tensor<double,2,2>{2.,0.,0.,3.}).decompose_ascending();
+    pairs.eigenvalues[0] = std::numeric_limits<double>::quiet_NaN();
+    auto f = tmech::isotropic_tensor_function(pairs, tmech::isotropic_log{});
+    static_assert(noexcept(f.derivative<1>()) && noexcept(f.derivative<3>()));
+    EXPECT_TRUE(std::isnan(f.derivative<1>()(0,0,0,0)));
+    EXPECT_TRUE(std::isnan(f.derivative<2>()(0,0,0,0,0,0)));
+    EXPECT_TRUE(std::isnan(f.derivative<3>().raw_data()[0]));
+}
+
+TEST(SpectralNumerical, UserDividedDifferenceKernelIsUsed) {
+    const tmech::tensor<double,3,2> A{rotated_diagonal(2., 2.+1e-9, 3.)};
+    KernelLog::kernel_calls = 0;
+    const tmech::tensor<double,3,4> custom{tmech::isotropic_tensor_function(A, KernelLog{}).derivative()};
+    EXPECT_EQ(KernelLog::kernel_calls, 9u);
+    const tmech::tensor<double,3,4> native{tmech::log(A).derivative()};
+    EXPECT_LT(tmech::norm(tmech::tensor<double,3,4>{custom-native}), 1e-15*tmech::norm(native));
 }

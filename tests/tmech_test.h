@@ -3197,6 +3197,55 @@ TEST(gtest, isotropic_tensor_function_derivative_exp_near_zero) {
   EXPECT_LT(tmech::norm(tmech::tensor<double, 3, 2>{tmech::dcontract(D, H) - expected}) / tmech::norm(H), 1e-12);
 }
 
+// second derivative at near-repeated eigenvalues against a central difference of the
+// first: second divided differences of close eigenvalues must not cancel
+TEST(gtest, isotropic_tensor_function_second_derivative_near_repeated) {
+  tmech::tensor<double, 3, 2> H;
+  H(0, 0) = 0.3; H(1, 1) = -1.1; H(2, 2) = 0.7;
+  H(0, 1) = H(1, 0) = 0.5; H(0, 2) = H(2, 0) = -0.2; H(1, 2) = H(2, 1) = 0.4;
+  double const h{1e-5};
+  for (double base : {1.0, 5.0}) for (double gap : {1e-7, 1e-10}) {
+    tmech::tensor<double, 3, 2> const A{near_repeated::rotated_diag(base, base + gap, 2.0 * base + 1.0)};
+    tmech::tensor<double, 3, 2> const Ap{A + h * H}, Am{A - h * H};
+    auto check = [&](auto make, char const *name) {
+      tmech::tensor<double, 3, 4> const fd{(tmech::tensor<double, 3, 4>{make(Ap).derivative()} - tmech::tensor<double, 3, 4>{make(Am).derivative()}) / (2 * h)};
+      tmech::tensor<double, 3, 6> const D2{make(A).second_derivative()};
+      tmech::tensor<double, 3, 4> const action{tmech::dcontract(D2, H)};
+      EXPECT_LT(tmech::norm(tmech::tensor<double, 3, 4>{action - fd}) / tmech::norm(fd), 1e-7) << name << " base = " << base << " gap = " << gap;
+    };
+    check([](tmech::tensor<double, 3, 2> const &X) { return tmech::log(X); }, "log");
+    check([](tmech::tensor<double, 3, 2> const &X) { return tmech::exp_sym(X); }, "exp");
+    check([](tmech::tensor<double, 3, 2> const &X) { return tmech::sqrt(X); }, "sqrt");
+  }
+}
+
+// higher orders in single precision follow the double-precision result
+TEST(gtest, isotropic_tensor_function_higher_order_float) {
+  tmech::tensor<double, 3, 2> const A{near_repeated::rotated_diag(1.3, 1.3 + 1e-3, 2.4)};
+  tmech::tensor<float, 3, 2> Af;
+  for (std::size_t i = 0; i < 3; ++i)
+    for (std::size_t j = 0; j < 3; ++j)
+      Af(i, j) = static_cast<float>(A(i, j));
+  auto const d3 = tmech::log(A).derivative<3>();
+  auto const f3 = tmech::log(Af).derivative<3>();
+  auto const d4 = tmech::exp_sym(A).derivative<4>();
+  auto const f4 = tmech::exp_sym(Af).derivative<4>();
+  double diff3{0}, norm3{0}, diff4{0}, norm4{0};
+  for (std::size_t i = 0; i < d3.size(); ++i) {
+    diff3 = std::max(diff3, std::fabs(d3.raw_data()[i] - static_cast<double>(f3.raw_data()[i])));
+    norm3 = std::max(norm3, std::fabs(d3.raw_data()[i]));
+  }
+  for (std::size_t i = 0; i < d4.size(); ++i) {
+    diff4 = std::max(diff4, std::fabs(d4.raw_data()[i] - static_cast<double>(f4.raw_data()[i])));
+    norm4 = std::max(norm4, std::fabs(d4.raw_data()[i]));
+  }
+  EXPECT_LT(diff3, 1e-4 * norm3);
+  EXPECT_LT(diff4, 1e-4 * norm4);
+  float const scalar{tmech::confluent_divided_difference(tmech::isotropic_sqrt{}, std::array<float, 5>{2.f, 2.001f, 2.002f, 2.5f, 3.f})};
+  double const reference{tmech::confluent_divided_difference(tmech::isotropic_sqrt{}, std::array<double, 5>{2., static_cast<double>(2.001f), static_cast<double>(2.002f), 2.5, 3.})};
+  EXPECT_NEAR(static_cast<double>(scalar), reference, 1e-4 * std::fabs(reference));
+}
+
 TEST(gtest, eigen_decomposition_2D_negative_and_near_repeated) {
   tmech::tensor<double, 2, 2> N;
   N(0, 0) = -1; N(1, 1) = -2;
