@@ -36,6 +36,8 @@ namespace detail {
 template <typename Value>
 inline Value confluent_divided_difference_range(isotropic_function_kind kind,
     Value const* points, std::size_t lo, std::size_t hi, Value relative_tolerance) {
+    if (lo == hi)
+        return isotropic_scalar_derivative(kind, points[lo], 0);
     const Value span = points[hi] - points[lo];
     const Value scale = std::max(std::abs(points[lo]), std::abs(points[hi]));
     if (span == Value{0} || std::abs(span) <= relative_tolerance * scale)
