@@ -55,3 +55,5 @@ endif()
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 15)
     target_compile_options(tmech_test PRIVATE -ffp-contract=off)
 endif()
+
+add_tmech_test(tmech_spectral_numerical_test spectral_numerical.cpp)

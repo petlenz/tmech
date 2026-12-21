@@ -30,6 +30,7 @@
 #include <complex>
 #include <cstring>
 #include <string>
+#include <stdexcept>
 
 
 // Detection idiom (LFTS v2). Defined in a tmech-owned namespace rather than
@@ -169,6 +170,7 @@ namespace tmech {
 
 #include "tensor/isotropic_tensor_functions_bones.h"
 #include "tensor/isotropic_tensor_functions_meat.h"
+#include "tensor/confluent_divided_difference.h"
 
 
 //tensor based functions
