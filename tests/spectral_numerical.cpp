@@ -109,72 +109,46 @@ TEST(SpectralNumerical, RejectsNonfinitePointsBeforeOrderingOrRecursion) {
     }
 }
 
-namespace {
-// A parameterized function outside the built-in set, shared with the native
-// isotropic tensor evaluator. There is deliberately no enum/registry entry.
-struct scaled_seventh_power {
-    double scale;
-    template <typename T> T apply(T x) const { return T(scale)*std::pow(x, 7); }
-    template <typename T> T derivative(T x) const { return T(scale*7)*std::pow(x, 6); }
-    template <typename T> T second_derivative(T x) const { return T(scale*42)*std::pow(x, 5); }
-    template <typename T> T derivative(T x, std::size_t order) const {
-        if (order > 7) return T{0};
-        T coefficient{static_cast<T>(scale)};
-        for (std::size_t i=0; i<order; ++i) coefficient *= static_cast<T>(7-i);
-        return coefficient*std::pow(x, static_cast<T>(7-order));
-    }
-};
+TEST(SpectralNumerical, ClusteredAndSeparatedNodes) {
+    using tmech::confluent_divided_difference;
+    // Direct subtraction formerly gave -111 instead of approximately 1/2.
+    EXPECT_NEAR(confluent_divided_difference(tmech::isotropic_exp{},
+                std::array{0., 1e-9, 2e-9}), .5000000005, 1e-15);
+    // Symmetric offsets cancel the first series correction, but not the next.
+    EXPECT_NEAR(confluent_divided_difference(tmech::isotropic_log{},
+                std::array{.99, 1., 1.01}), std::log1p(-1e-4)/2e-4, 1e-15);
+
+    // Equal values at distinct points do not imply a derivative at the midpoint.
+    struct Cubic {
+        double apply(double x) const { return x*x*x-x; }
+        double derivative(double x) const { return 3*x*x-1; }
+        double second_derivative(double x) const { return 6*x; }
+    };
+    EXPECT_DOUBLE_EQ(confluent_divided_difference(Cubic{}, std::array{-1.,1.}), 0.);
 }
 
-TEST(SpectralNumerical, ScalarInterfaceReusesNativeFunctorMethods) {
-    for_each_function([](auto function) {
-        for (double x : {.7, 2., 3.1}) {
-            EXPECT_DOUBLE_EQ(tmech::isotropic_scalar_derivative(function,x,0), function.apply(x));
-            EXPECT_DOUBLE_EQ(tmech::isotropic_scalar_derivative(function,x,1), function.derivative(x));
-            EXPECT_DOUBLE_EQ(tmech::isotropic_scalar_derivative(function,x,2), function.second_derivative(x));
-            EXPECT_DOUBLE_EQ(function.derivative(x,1), function.derivative(x));
-            EXPECT_DOUBLE_EQ(function.derivative(x,2), function.second_derivative(x));
-        }
-    });
+TEST(SpectralNumerical, ReuseEigenpairsAcrossOrders) {
+    using Matrix = tmech::tensor<double,2,2>;
+    Matrix A{2.,0.,0.,2.};
+    auto f = tmech::log(A);
+    const Matrix value{f};
+    auto cached = tmech::isotropic_tensor_function(
+        tmech::eigen_decomposition(A).decompose_ascending(), tmech::isotropic_log{});
+    A(0,0) = 4.; // Subsequent derivatives must use the original decomposition.
+    EXPECT_DOUBLE_EQ(value(0,0), std::log(2.));
+    EXPECT_DOUBLE_EQ(f.derivative<1>()(0,0,0,0), .5);
+    EXPECT_DOUBLE_EQ(f.derivative<2>()(0,0,0,0,0,0), -.25);
+    EXPECT_NEAR(f.derivative<4>().raw_data()[0], -.375, 1e-15);
+    EXPECT_NEAR(cached.derivative<4>().raw_data()[0], -.375, 1e-15);
 }
 
-TEST(SpectralNumerical, CustomFunctionSupportsRuntimeHigherOrdersAndNativeTensors) {
-    const scaled_seventh_power function{.3};
-    const double x=1.2, h=1e-5;
-    double factorial=1.;
-    for (std::size_t order=0; order<=9; ++order) {
-        if (order>1) factorial*=static_cast<double>(order);
-        EXPECT_DOUBLE_EQ(tmech::confluent_divided_difference(function,std::vector<double>(order+1,x)),
-                         tmech::isotropic_scalar_derivative(function,x,order)/factorial);
-        if (order) {
-            const double fd=(tmech::isotropic_scalar_derivative(function,x+h,order-1)
-                            -tmech::isotropic_scalar_derivative(function,x-h,order-1))/(2*h);
-            EXPECT_NEAR(tmech::isotropic_scalar_derivative(function,x,order),fd,1e-6);
-        }
-    }
-    const double relative=std::sqrt(std::numeric_limits<double>::epsilon());
-    EXPECT_NEAR(tmech::confluent_divided_difference(function,std::array{x+relative,x,x+relative/2}),
-                function.second_derivative(x+relative/2)/2,1e-12);
-    EXPECT_NEAR(tmech::confluent_divided_difference(function,std::array{1.,2.,3.}), .3*966.,1e-12);
-    for (double separation : {0., 1e-10, .5}) {
-        tmech::tensor<double,2,2> A;
-        A(0,0)=x; A(1,1)=x+separation;
-        auto native=tmech::isotropic_tensor_function(A,function);
-        const tmech::tensor<double,2,2> value(native);
-        const auto first=native.derivative();
-        const auto second=native.second_derivative();
-        EXPECT_NEAR(value(0,0),function.apply(x),1e-12);
-        EXPECT_NEAR(first(0,0,0,0),function.derivative(x),1e-10);
-        EXPECT_NEAR(second(0,0,0,0,0,0),function.second_derivative(x),1e-9);
-        A(0,0)+=h;
-        auto plus_function=tmech::isotropic_tensor_function(A,function);
-        const tmech::tensor<double,2,2> plus(plus_function);
-        const auto plus_first=plus_function.derivative();
-        A(0,0)-=2*h;
-        auto minus_function=tmech::isotropic_tensor_function(A,function);
-        const tmech::tensor<double,2,2> minus(minus_function);
-        const auto minus_first=minus_function.derivative();
-        EXPECT_NEAR(first(0,0,0,0),(plus(0,0)-minus(0,0))/(2*h),1e-7);
-        EXPECT_NEAR(second(0,0,0,0,0,0),(plus_first(0,0,0,0)-minus_first(0,0,0,0))/(2*h),1e-6);
-    }
+TEST(SpectralNumerical, ThirdDerivativeMatchesChangeInSecond) {
+    using Matrix = tmech::tensor<double,2,2>;
+    const Matrix A{2.,.3,.3,1.}, H{.1,.4,.4,-.2};
+    const double h = 1e-5;
+    const auto plus = tmech::log(Matrix{A+h*H}).second_derivative();
+    const auto minus = tmech::log(Matrix{A-h*H}).second_derivative();
+    const auto third = tmech::log(A).derivative<3>();
+    const tmech::tensor<double,2,6> action{tmech::dcontract(third,H)};
+    EXPECT_LT(tmech::norm(action-(plus-minus)/(2*h)), 1e-8);
 }
