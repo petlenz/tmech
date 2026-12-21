@@ -19,8 +19,14 @@ The public `isotropic_log`, `isotropic_exp` and `isotropic_sqrt` names alias the
 same scalar functors used by native isotropic tensor functions. Custom functions
 use their `apply(x)`, `derivative(x)` and `second_derivative(x)` methods for orders
 zero, one and two, and may provide `derivative(x, order)` for higher orders. Stateful
-functions are supported; no function registry is required. Native tensor first
-and second derivatives continue to use those same methods.
+functions are supported; no function registry is required. Native tensor derivatives use the same methods. Retain one
+`isotropic_tensor_function(A, function)` expression for its value and all
+`.derivative<N>()` calls (rank `2+2*N`); `.derivative()` and
+`.second_derivative()` remain available. An overload accepts cached
+`eigen_decomposition_result` pairs and owns their eigenvalues/projectors,
+without another eigensolve. Higher orders sum all direction permutations of
+projector chains, with symmetric input pairs. Dense tensor size and the
+factorial direction sum limit practical orders.
 
 The points argument is a copied `std::array` or `std::vector` of finite points;
 empty or nonfinite input throws `std::invalid_argument` before sorting or

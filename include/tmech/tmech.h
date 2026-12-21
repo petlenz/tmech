@@ -169,8 +169,8 @@ namespace tmech {
 #include "tensor/eigen_decomposition_meat.h"
 
 #include "tensor/isotropic_tensor_functions_bones.h"
-#include "tensor/isotropic_tensor_functions_meat.h"
 #include "tensor/confluent_divided_difference.h"
+#include "tensor/isotropic_tensor_functions_meat.h"
 
 
 //tensor based functions

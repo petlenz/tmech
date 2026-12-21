@@ -56,4 +56,4 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_G
     target_compile_options(tmech_test PRIVATE -ffp-contract=off)
 endif()
 
-add_tmech_test(tmech_spectral_numerical_test spectral_numerical.cpp spectral_stability.cpp)
+add_tmech_test(tmech_spectral_numerical_test spectral_numerical.cpp spectral_stability.cpp spectral_tensor_orders.cpp)

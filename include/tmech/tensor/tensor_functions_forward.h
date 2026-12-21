@@ -594,6 +594,14 @@ constexpr inline auto isotropic_tensor_function(_Tensor && __tensor);
 template<typename _Function, typename _Tensor, typename >
 constexpr inline auto isotropic_tensor_function(_Tensor && __tensor, _Function const& __function);
 
+template<typename Value, std::size_t Dim> struct eigen_decomposition_result;
+
+// Construct the same function expression from already computed eigenpairs.
+template<typename Value, std::size_t Dim, typename Function>
+inline auto isotropic_tensor_function(eigen_decomposition_result<Value, Dim> const& pairs,
+                                      Function const& function);
+
+
 
 /**
  * @brief Square root of a positive semi-definite symmetric second-order tensor

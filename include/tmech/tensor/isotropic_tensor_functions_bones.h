@@ -173,11 +173,37 @@ struct negative_part{
 
 namespace detail {
 
+// Adapt externally cached eigenpairs to the same projector interface as the
+// native decomposition. Own the pairs so the expression cannot outlive them.
+template <typename Value, std::size_t Dim>
+struct isotropic_cached_decomposition {
+    std::array<Value, Dim> values;
+    std::array<tensor<Value, Dim, 2>, Dim> P;
+    explicit isotropic_cached_decomposition(eigen_decomposition_result<Value, Dim> const& data)
+        : values(data.eigenvalues) {
+        for(std::size_t i=0; i<Dim; ++i)
+            P[i] = otimes(data.eigenvectors[i], data.eigenvectors[i]);
+    }
+    void decompose_eigenbasis() const noexcept {}
+    auto const& eigenvalues() const noexcept { return values; }
+    auto const& projectors() const noexcept { return P; }
+};
+
+template <typename Tensor> struct isotropic_tensor_traits {
+    using tensor_type = std::decay_t<Tensor>;
+    using decomposition_type = eigen_decomposition_wrapper<Tensor>;
+};
+template <typename Value, std::size_t Dim>
+struct isotropic_tensor_traits<eigen_decomposition_result<Value, Dim>> {
+    using tensor_type = tensor<Value, Dim, 2>;
+    using decomposition_type = isotropic_cached_decomposition<Value, Dim>;
+};
+
 template <typename Tensor, typename Func>
 class isotropic_tensor_function : public tensor_base<isotropic_tensor_function<Tensor, Func>>
 {
     using basetype = tensor_base<isotropic_tensor_function<Tensor, Func>>;
-    using data_type_tensor = typename std::remove_const<typename std::remove_reference<Tensor>::type>::type;
+    using data_type_tensor = typename isotropic_tensor_traits<Tensor>::tensor_type;
     static constexpr auto Dim{data_type_tensor::dimension()};
     static constexpr auto Rank{data_type_tensor::rank()};
 public:
@@ -202,29 +228,11 @@ public:
 
     constexpr inline auto derivative()noexcept;
 
-    // Daleckii-Krein: d2f(A)[H, K] = sum_ijk f[l_i, l_k, l_j] (P_i H P_k K P_j + P_i K P_k H P_j) over the
-    // rank-one projectors P_i = e_i (x) e_i, with confluent divided differences: valid for any multiplicity.
-    constexpr inline auto second_derivative()noexcept{
-        _eigen_decomposition.decompose_eigenbasis();
-        const auto l{_eigen_decomposition.eigenvalues()};
-        const auto& P{_eigen_decomposition.projectors()};
-        tensor<value_type, Dim, 6> G;
-        for(size_type i{0}; i<Dim; ++i){
-            for(size_type j{0}; j<Dim; ++j){
-                tensor<value_type, Dim, 2> M;
-                for(size_type k{0}; k<Dim; ++k){
-                    M += isotropic_second_dd(_func, l[i], l[k], l[j])*P[k];
-                }
-                // G_abcdef = (P_i)_ac (M_ij)_de (P_j)_fb
-                G += outer_product<sequence<1,3>, sequence<4,5,6,2>>(P[i], otimes(M, P[j]));
-            }
-        }
-        // both orders of H and K, symmetric in each
-        const tensor<value_type, Dim, 6> GK{G + basis_change<sequence<1,2,5,6,3,4>>(G)};
-        const tensor<value_type, Dim, 6> GKs{0.5*(GK + basis_change<sequence<1,2,4,3,5,6>>(GK))};
-        tensor<value_type, Dim, 6> _deriv{0.5*(GKs + basis_change<sequence<1,2,3,4,6,5>>(GKs))};
-        return _deriv;
-    }
+    // Nth Frechet derivative on symmetric directions, rank 2+2*N.
+    template <size_type N>
+    inline auto derivative();
+
+    constexpr inline auto second_derivative() noexcept { return derivative<2>(); }
 
     constexpr inline auto evaluate()noexcept;
 
@@ -235,8 +243,7 @@ public:
 private:
 
     tensor<value_type, Dim, 2> _data;
-    tensor<value_type, Dim, 4> _deriv;
-    eigen_decomposition_wrapper<Tensor> _eigen_decomposition;
+    typename isotropic_tensor_traits<Tensor>::decomposition_type _eigen_decomposition;
     Func _func;
 };
 

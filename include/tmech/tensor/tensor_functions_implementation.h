@@ -441,6 +441,13 @@ constexpr inline auto isotropic_tensor_function(_Tensor && __tensor, _Function c
     }
 }
 
+// Reuse a caller's eigenpairs without reconstructing A or running a solver.
+template<typename Value, std::size_t Dim, typename Function>
+inline auto isotropic_tensor_function(eigen_decomposition_result<Value, Dim> const& pairs,
+                                      Function const& function) {
+    return detail::isotropic_tensor_function<eigen_decomposition_result<Value, Dim>, Function>(pairs, function);
+}
+
 template<typename _Tensor, std::enable_if_t<is_tensor_type<typename std::decay<_Tensor>::type>::value> * = nullptr>
 constexpr inline auto sqrt(_Tensor && __tensor){
     return isotropic_tensor_function<detail::sqrt_>(std::forward<_Tensor>(__tensor));
