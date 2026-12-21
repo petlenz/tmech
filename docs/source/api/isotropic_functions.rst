@@ -37,8 +37,17 @@ compile-time order. ``derivative()`` and ``second_derivative()`` remain aliases
 for orders one and two. The result acts on symmetric directions; each input
 pair has minor symmetry and exchanging direction pairs leaves it unchanged.
 The higher-order Daleckii--Krein formula sums all direction permutations of
-projector chains with confluent scalar divided differences. Dense storage grows
-as ``Dim^(2+2*N)`` and the direction sum has ``N!`` terms.
+projector chains with confluent scalar divided differences. Orders above two
+are evaluated in eigenvector coordinates, where every projector is diagonal:
+one divided difference per multiset of eigenvalue indices, the symmetrization
+and the ``N!`` direction orders over the sparse chain entries, then one
+rotation per index into the global basis (about ``(2+2*N) * Dim^(3+2*N)``
+operations). Dense storage still grows as ``Dim^(2+2*N)``.
+
+Tensor derivatives of every order are ``noexcept``: non-finite eigenvalues
+give NaN coefficients rather than exceptions. The scalar
+``confluent_divided_difference`` validates its points and throws
+``std::invalid_argument`` for empty or non-finite input.
 
 Callers with cached eigenpairs can construct the same expression without
 another eigensolve::
@@ -49,7 +58,18 @@ another eigensolve::
 This overload owns its eigenvalues and projectors. For tensor input, value and
 all derivative orders share the expression's first computed decomposition;
 construct a new expression after changing the input. Function objects can be
-stateful. For custom functions, provide ``apply(x)``, ``derivative(x)``,
-``second_derivative(x)`` and, for higher confluent orders,
-``derivative(x, order)``. The higher-order interface uses the same scalar
-coefficient kernels and accuracy limits documented in ``docs/spectral-migration.md``.
+stateful. For custom functions, provide ``apply(x)``, ``derivative(x)`` and
+``second_derivative(x)``. Orders above two also need ``derivative(x, order)``
+or a specialization of ``tmech::isotropic_series_traits``; otherwise
+``derivative<N>()`` fails to compile. Every tensor derivative contains the
+fully repeated path ``[f; l_i, ..., l_i]``, so distinct-node recursion cannot
+replace the confluent limit, whatever the eigenvalues.
+
+Two traits are extension points for custom functions. A specialization of
+``tmech::isotropic_divided_difference_traits<F>`` supplies closed forms
+``first(f, a, b)`` and ``second(f, a, b, c)`` for sorted nodes (derive from
+``tmech::detail::isotropic_generic_divided_difference<F>`` to keep one
+default). A specialization of ``tmech::isotropic_series_traits<F>`` supplies
+the Taylor coefficients used for clustered nodes. The built-in log, exp and
+sqrt use both; their accuracy limits are documented in
+``docs/spectral-migration.md``.

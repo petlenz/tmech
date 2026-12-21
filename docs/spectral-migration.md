@@ -59,7 +59,8 @@ Separated nodes use divided-difference quotients. Equal function values or
 equal first divided differences never by themselves trigger a local derivative
 approximation: such equalities can be exact for widely separated nodes.
 
-For clustered built-in nodes, higher divided differences use Taylor coefficients
+For clustered nodes of functions with `isotropic_series_traits` (the built-in
+log, exp and sqrt), higher divided differences use Taylor coefficients
 and complete homogeneous symmetric polynomials around the endpoint midpoint.
 Log and sqrt use dimensionless offsets relative to that positive midpoint;
 exp uses absolute offsets. The series is attempted when the maximum normalized
@@ -74,7 +75,12 @@ This stabilizes orders beyond two in the clustered regime; it does not certify
 arbitrary-order accuracy for other configurations, extreme scaling, or overflow.
 
 Custom functions need only `apply`, `derivative` and `second_derivative` for
-orders zero through two. Nearby custom nodes with cancellation in the function-value subtraction
+orders zero through two. Their first and second divided differences come from
+`isotropic_divided_difference_traits<F>`; the default kernels below apply
+unless a specialization supplies closed forms, as the built-in functions do.
+Series traits, when present, are tried first; they do not disable the
+integral fallback when the series does not converge.
+Nearby nodes with cancellation in the function-value subtraction
 (or first-coefficient subtraction for second order) use Hermite--Genocchi
 derivative integrals: a first derivative along the interval, or a second derivative over
 the barycentric triangle. Closeness bands are sqrt(epsilon) and
@@ -84,15 +90,16 @@ larger absolute operand. In addition, the nodes must be relatively close
 (without the unit floor), or the corresponding derivative samples at endpoints
 and midpoint must vary by at most that relative tolerance. Second-order checks
 also sample the interior node. Proximity alone does not classify tiny but widely
-separated nodes as a cluster. The integrator compares four- and eight-point
-Gauss rules, subdividing at most
-eight levels per one-dimensional integral. It accepts when the rule difference
-is at most 32 epsilon times the weighted absolute sample magnitude; at the depth
-limit it returns the eight-point estimate. The triangle integral nests two such
-integrals, so both costs and sampling limitations apply to each dimension.
-This is a bounded numerical fallback for smooth custom functions, not a
+separated nodes as a cluster. Each one-dimensional integral uses a fixed
+eight-point Gauss--Legendre rule (exact for degree 15); the triangle nests two,
+so a coefficient costs 8 first-derivative or 64 second-derivative samples plus
+the gate checks. Over intervals this short a smooth integrand is resolved to
+rounding, and the cost stays fixed when the samples are noisy, for example a
+`second_derivative` computed by finite differences. Such noise passes into the
+coefficient unchanged; no error estimate is attempted.
+This is a numerical fallback for smooth custom functions, not a
 certified error bound. Narrow features, nonsmooth functions or oscillations
-missed by both rules may defeat the estimate. Separated custom nodes retain
+missed by the samples may defeat the estimate. Separated custom nodes retain
 quotient evaluation instead of integrating across arbitrary features. Those
 quotients inherit rounding in the supplied `apply` values: adding a huge constant
 can discard significant digits before subtraction. No arbitrary additive-shift
@@ -100,13 +107,20 @@ invariance or arbitrary-feature/oscillation accuracy is guaranteed for custom
 functions by these sampling rules.
 
 A custom function with `derivative(x, order)` can also evaluate higher orders.
-Without that optional method a requested scalar derivative or confluent limit
-above order two throws `std::invalid_argument`; distinct-node recursion can
-still evaluate a higher divided difference using its lower-order subproblems.
+For the scalar `confluent_divided_difference`, without that method (or series
+traits) a confluent limit above order two throws `std::invalid_argument`;
+distinct scalar nodes still recurse through lower-order subproblems. Tensor
+derivatives `derivative<N>()` with N > 2 always need the confluent limit, since
+every chain includes the path through one eigenvalue N + 1 times, so they
+require the method or series traits at compile time (`static_assert`).
 Custom higher-order recursion retains the relative sqrt(epsilon) confluent
-band, now centered at the endpoint midpoint; no higher-order clustered accuracy
+band, centered at the endpoint midpoint; no higher-order clustered accuracy
 claim is made for arbitrary custom functions. Repeated recursive subtraction
-outside the built-in series region can still lose accuracy at high orders.
+outside the series region can still lose accuracy at high orders.
+
+Tensor derivatives of every order do not throw: non-finite eigenvalues give NaN
+coefficients, as the first and second derivatives always did. Input validation
+and its exceptions belong to the scalar `confluent_divided_difference` only.
 
 These policies intentionally change numerical behavior near repeated eigenvalues
 and remove the previous native value-cancellation and scalar lower-endpoint
