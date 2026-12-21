@@ -124,14 +124,16 @@ struct negative_part{
 template <typename Value, std::size_t Dim>
 struct isotropic_cached_decomposition {
     std::array<Value, Dim> values;
+    std::array<tensor<Value, Dim, 1>, Dim> vectors;
     std::array<tensor<Value, Dim, 2>, Dim> P;
     explicit isotropic_cached_decomposition(eigen_decomposition_result<Value, Dim> const& data)
-        : values(data.eigenvalues) {
+        : values(data.eigenvalues), vectors(data.eigenvectors) {
         for(std::size_t i=0; i<Dim; ++i)
             P[i] = otimes(data.eigenvectors[i], data.eigenvectors[i]);
     }
     void decompose_eigenbasis() const noexcept {}
     auto const& eigenvalues() const noexcept { return values; }
+    auto const& eigenvectors() const noexcept { return vectors; }
     auto const& projectors() const noexcept { return P; }
 };
 
@@ -174,9 +176,10 @@ public:
 
     constexpr inline auto derivative()noexcept;
 
-    // Nth Frechet derivative on symmetric directions, rank 2+2*N.
+    // Nth Frechet derivative on symmetric directions, rank 2+2*N. Orders above
+    // two need derivative(x, order) or isotropic_series_traits for Func.
     template <size_type N>
-    inline auto derivative();
+    inline auto derivative()noexcept;
 
     constexpr inline auto second_derivative() noexcept { return derivative<2>(); }
 
