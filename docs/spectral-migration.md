@@ -24,7 +24,10 @@ functions are supported; no function registry is required. Native tensor derivat
 `.derivative<N>()` calls (rank `2+2*N`); `.derivative()` and
 `.second_derivative()` remain available. An overload accepts cached
 `eigen_decomposition_result` pairs and owns their eigenvalues/projectors,
-without another eigensolve. Higher orders sum all direction permutations of
+without another eigensolve. Do not modify the input tensor after constructing
+the expression: an lvalue input is held by reference and decomposed on first
+use, so a later change is seen only if nothing was evaluated yet. Construct a
+new expression for the new input. Higher orders sum all direction permutations of
 projector chains, with symmetric input pairs. Dense tensor size and the
 factorial direction sum limit practical orders.
 

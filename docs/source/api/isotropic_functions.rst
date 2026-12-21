@@ -55,10 +55,19 @@ another eigensolve::
     auto pairs = tmech::eigen_decomposition(tmech::sym(A)).decompose_ascending();
     auto f = tmech::isotropic_tensor_function(pairs, tmech::isotropic_log{});
 
-This overload owns its eigenvalues and projectors. For tensor input, value and
-all derivative orders share the expression's first computed decomposition;
-construct a new expression after changing the input. Function objects can be
-stateful. For custom functions, provide ``apply(x)``, ``derivative(x)`` and
+This overload copies its eigenvalues and projectors, so later changes to
+``pairs`` do not affect ``f``.
+
+.. note::
+
+   Do not modify the input tensor after constructing the expression. An lvalue
+   input is held by reference, and the eigendecomposition is computed on first
+   use (the value or any derivative) and then reused by all later calls. A
+   change to the input is therefore picked up only if nothing has been
+   evaluated yet, so results depend on call order. Construct a new expression
+   for the new input instead.
+
+Function objects can be stateful. For custom functions, provide ``apply(x)``, ``derivative(x)`` and
 ``second_derivative(x)``. Orders above two also need ``derivative(x, order)``
 or a specialization of ``tmech::isotropic_series_traits``; otherwise
 ``derivative<N>()`` fails to compile. Every tensor derivative contains the
