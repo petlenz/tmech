@@ -111,21 +111,9 @@ its own tolerances. Bare eigenvectors/projectors in repeated eigenspaces remain
 basis choices; use the supported tmech revision consistently in CAS and generated
 code.
 
-## Implementation provenance
-
-The ascending ordering adapter and higher-order scalar/confluent routines were
-added through an AI coding assistant in pull request #47. They adapt numerical
-implementations previously present in:
+## Source references
 
 - NumSim Codegen `include/numsim_codegen/runtime/spectral.h`
   (source revision `39b05bd`).
 - NumSim CAS `include/numsim_cas/tensor/data/tensor_data_isotropic.h` and
   `spectral_decomposition_cache.h` (source revision `ff06ab2`).
-
-Peter Lenz did not author that contribution. The copyright owner previously
-confirmed control of the necessary rights and authorized BSD-3-Clause
-redistribution of these numerical routines. That narrow authorization concerns
-redistribution; it does not attribute the AI-assisted additions to Peter Lenz.
-The remaining CAS and Codegen code retains its existing license. The existing
-BSD 3-Clause notices for preexisting tmech code are retained. This correction
-asserts no new copyright ownership.
