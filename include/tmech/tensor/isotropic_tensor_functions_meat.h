@@ -21,7 +21,6 @@ template <typename Tensor, typename Func>
 constexpr isotropic_tensor_function<Tensor, Func>::isotropic_tensor_function(Tensor data)noexcept:
     _data(),
     _deriv(),
-    _Gij(),
     _eigen_decomposition(data),
     _func()
 {}
@@ -30,7 +29,6 @@ template <typename Tensor, typename Func>
 constexpr isotropic_tensor_function<Tensor, Func>::isotropic_tensor_function(Tensor data, Func func)noexcept:
     _data(),
     _deriv(),
-    _Gij(),
     _eigen_decomposition(data),
     _func(func)
 {}
@@ -43,7 +41,6 @@ constexpr isotropic_tensor_function<Tensor, Func>::isotropic_tensor_function(iso
     basetype(data),
     _data(),
     _deriv(),
-    _Gij(),
     _eigen_decomposition(data._eigen_decomposition),
     _func(data._func)
 {}
@@ -82,22 +79,13 @@ constexpr inline auto isotropic_tensor_function<Tensor, Func>::raw_data()const n
 template <typename Tensor, typename Func>
 constexpr inline auto isotropic_tensor_function<Tensor, Func>::derivative()noexcept{
     _eigen_decomposition.decompose_eigenbasis();
-    // const auto eig_values{_eigen_decomposition.eigenvalues()};
-    const auto eig_basis{_eigen_decomposition.eigenbasis()};
-    const auto non_repeated_eigenvalues{_eigen_decomposition.non_repeated_eigenvalues_index()};
-    const auto all_repeated_eigenvalues{_eigen_decomposition.all_eigenvalues_repeated()};
-    const auto pair_repeated_eigenvalues{_eigen_decomposition.pair_eigenvalues_repeated()};
-
-    const size_type rows{(all_repeated_eigenvalues ? 1ul : (pair_repeated_eigenvalues ? 2ul : (dimension() == 3ul ? 3ul : 2ul)))};
-
-    evaluate_Gij();
-
+    const auto eigenvalues = _eigen_decomposition.eigenvalues();
+    const auto& projectors = _eigen_decomposition.projectors();
     _deriv.fill(0);
-    for(size_type i{0}; i<rows; ++i){
-        const auto ii{non_repeated_eigenvalues[i]};
-        for(size_type j{0}; j<rows; ++j){
-            const auto jj{non_repeated_eigenvalues[j]};
-            _deriv += _Gij[i][j]*0.5*(otimesu(eig_basis[ii], eig_basis[jj]) + otimesl(eig_basis[ii], eig_basis[jj]));
+    for(size_type i{0}; i<Dim; ++i){
+        for(size_type j{0}; j<Dim; ++j){
+            const auto coefficient = isotropic_first_dd(_func, eigenvalues[i], eigenvalues[j]);
+            _deriv += coefficient*0.5*(otimesu(projectors[i], projectors[j]) + otimesl(projectors[i], projectors[j]));
         }
     }
     return _deriv;
@@ -113,27 +101,6 @@ constexpr inline auto isotropic_tensor_function<Tensor, Func>::evaluate()noexcep
     _data = _func.apply(eig_values[0])*projectors[0];
     for(size_type i{1}; i<dimension(); ++i){
         _data += _func.apply(eig_values[i])*projectors[i];
-    }
-}
-
-template <typename Tensor, typename Func>
-constexpr inline auto isotropic_tensor_function<Tensor, Func>::evaluate_Gij()noexcept{
-    const auto eig_values{_eigen_decomposition.eigenvalues()};
-    // const auto eig_basis{_eigen_decomposition.eigenbasis()};
-    const auto non_repeated_eigenvalues{_eigen_decomposition.non_repeated_eigenvalues_index()};
-    const auto all_repeated_eigenvalues{_eigen_decomposition.all_eigenvalues_repeated()};
-    const auto pair_repeated_eigenvalues{_eigen_decomposition.pair_eigenvalues_repeated()};
-
-    const size_type rows{(all_repeated_eigenvalues ? 1ul : (pair_repeated_eigenvalues ? 2ul : (dimension() == 3ul ? 3ul : 2ul)))};
-    for(size_type i{0}; i<rows; ++i){
-        for(size_type j{0}; j<rows; ++j){
-            if(i == j){
-                _Gij[i][j] = _func.derivative(eig_values[non_repeated_eigenvalues[i]]);
-            }else{
-                const auto lambda_i{eig_values[non_repeated_eigenvalues[i]]}, lambda_j{eig_values[non_repeated_eigenvalues[j]]};
-                _Gij[i][j] = divided_difference(lambda_i, lambda_j, _func.apply(lambda_i), _func.apply(lambda_j));
-            }
-        }
     }
 }
 

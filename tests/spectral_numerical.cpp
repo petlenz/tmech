@@ -70,27 +70,33 @@ TEST(SpectralNumerical, DistinctMixedAndSinglePoints) {
     EXPECT_THROW(dd(std::vector<double>{}), std::invalid_argument);
 }
 
-TEST(SpectralNumerical, NearRepeatToleranceAndAnalyticLimitStayUnchanged) {
+TEST(SpectralNumerical, NearRepeatsRetainTheirVariationAndApproachTheLimit) {
     const double rel=std::sqrt(std::numeric_limits<double>::epsilon());
     for_each_function([&](auto function) {
-        EXPECT_DOUBLE_EQ(tmech::confluent_divided_difference(function,std::array{2.+rel,2.,2.+rel/2.}),
-                         tmech::confluent_derivative(function,2.,2));
+        // The midpoint derivative is accurate to O(rel^2) for this symmetric
+        // triple. Using the lower endpoint instead loses its O(rel) variation.
+        const double midpoint_second=function.second_derivative(2.+rel/2.)/2.;
+        EXPECT_NEAR(tmech::confluent_divided_difference(function,std::array{2.+rel,2.,2.+rel/2.}),
+                    midpoint_second,1e-14*std::abs(midpoint_second));
         const double a=2., b=2.+8.*rel;
-        EXPECT_DOUBLE_EQ(tmech::confluent_divided_difference(function,std::array{b,a}),
-                         (tmech::isotropic_scalar_derivative(function,b,0)-tmech::isotropic_scalar_derivative(function,a,0))/(b-a));
+        const double midpoint_first=function.derivative((a+b)/2.);
+        EXPECT_NEAR(tmech::confluent_divided_difference(function,std::array{b,a}),
+                    midpoint_first,1e-14*std::abs(midpoint_first));
     });
     EXPECT_DOUBLE_EQ(tmech::confluent_divided_difference(tmech::isotropic_exp{},std::array{0.,0.,0.}),.5);
 }
 
-TEST(SpectralNumerical, FloatToleranceUsesTheValueType) {
+TEST(SpectralNumerical, FloatNearAndSeparatedPointsMatchWiderPrecision) {
     const float relative = std::sqrt(std::numeric_limits<float>::epsilon());
     const float lower = 2.f, near = lower + relative;
     for_each_function([&](auto function) {
-        EXPECT_FLOAT_EQ(tmech::confluent_divided_difference(function,std::array{near,lower}),
-                        tmech::isotropic_scalar_derivative(function,lower,1));
         const float far = lower + 8.f*relative;
-        EXPECT_FLOAT_EQ(tmech::confluent_divided_difference(function,std::array{far,lower}),
-                        (tmech::isotropic_scalar_derivative(function,far,0)-tmech::isotropic_scalar_derivative(function,lower,0))/(far-lower));
+        for (float upper : {near,far}) {
+            const long double a=lower,b=upper;
+            const auto reference=(function.apply(b)-function.apply(a))/(b-a);
+            EXPECT_FLOAT_EQ(tmech::confluent_divided_difference(function,std::array{upper,lower}),
+                            static_cast<float>(reference));
+        }
     });
 }
 
@@ -147,8 +153,8 @@ TEST(SpectralNumerical, CustomFunctionSupportsRuntimeHigherOrdersAndNativeTensor
         }
     }
     const double relative=std::sqrt(std::numeric_limits<double>::epsilon());
-    EXPECT_DOUBLE_EQ(tmech::confluent_divided_difference(function,std::array{x+relative,x,x+relative/2}),
-                     function.second_derivative(x)/2);
+    EXPECT_NEAR(tmech::confluent_divided_difference(function,std::array{x+relative,x,x+relative/2}),
+                function.second_derivative(x+relative/2)/2,1e-12);
     EXPECT_NEAR(tmech::confluent_divided_difference(function,std::array{1.,2.,3.}), .3*966.,1e-12);
     for (double separation : {0., 1e-10, .5}) {
         tmech::tensor<double,2,2> A;

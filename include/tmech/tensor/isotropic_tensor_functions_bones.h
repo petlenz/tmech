@@ -31,13 +31,25 @@ struct sqrt_{
 
     template<typename  T>
     static constexpr inline auto derivative(T const& value){
-        return T(1)/(T(2)*std::sqrt(value));
+        return T(0.5)/std::sqrt(value);
     }
 
     template<typename  T>
     static constexpr inline auto second_derivative(T const& value){
-        return -T(1)/(T(4)*std::pow(value,3.0/2.0));
+        return -T(0.25)/std::sqrt(value)/value;
     }
+    // Normalized Taylor coefficients reuse the native low-order methods.
+    template<typename T> static inline T normalized_derivative(T value, std::size_t order){
+        if(order == 0) return apply(value);
+        if(order == 1) return derivative(value);
+        T coefficient = -T(0.125)/std::sqrt(value)/value;
+        for(std::size_t n=2; n<order; ++n)
+            coefficient *= series_ratio<T>(n)/series_scale(value);
+        return coefficient;
+    }
+    template<typename T> static constexpr T series_radius(){ return T(0.125); }
+    template<typename T> static inline T series_scale(T value){ return value; }
+    template<typename T> static inline T series_ratio(std::size_t order){ return (T(0.5)-static_cast<T>(order))/static_cast<T>(order+1); }
 };
 
 struct log{
@@ -65,8 +77,20 @@ struct log{
 
     template<typename  T>
     static constexpr inline auto second_derivative(T const& value){
-        return -T(1)/(value*value);
+        return -(T(1)/value)/value;
     }
+    // Normalized Taylor coefficients reuse the native low-order methods.
+    template<typename T> static inline T normalized_derivative(T value, std::size_t order){
+        if(order == 0) return apply(value);
+        if(order == 1) return derivative(value);
+        T coefficient = -(T(0.5)/value)/value;
+        for(std::size_t n=2; n<order; ++n)
+            coefficient *= series_ratio<T>(n)/series_scale(value);
+        return coefficient;
+    }
+    template<typename T> static constexpr T series_radius(){ return T(0.125); }
+    template<typename T> static inline T series_scale(T value){ return value; }
+    template<typename T> static inline T series_ratio(std::size_t order){ return -static_cast<T>(order)/static_cast<T>(order+1); }
 };
 
 struct exp{
@@ -92,6 +116,30 @@ struct exp{
     static constexpr inline auto second_derivative(T const& value){
         return std::exp(value);
     }
+    // Normalized Taylor coefficients reuse the native low-order methods.
+    template<typename T> static inline T normalized_derivative(T value, std::size_t order){
+        if(order == 0) return apply(value);
+        if(order == 1) return derivative(value);
+        T coefficient = apply(value);
+        if(std::isfinite(coefficient)){
+            for(std::size_t n=2; n<=order; ++n) coefficient /= static_cast<T>(n);
+            return coefficient;
+        }
+        // Split the exponential before normalizing, so exp(x) may overflow
+        // while exp(x)/order! still has a finite result.
+        T left = std::exp(value/T(2)), right = left;
+        if(std::isfinite(left)){
+            for(std::size_t n=2; n<=order; ++n){
+                if(left>right) left /= static_cast<T>(n);
+                else right /= static_cast<T>(n);
+            }
+            return left*right;
+        }
+        return std::exp(value-std::lgamma(static_cast<T>(order)+T(1)));
+    }
+    template<typename T> static constexpr T series_radius(){ return T(1); }
+    template<typename T> static inline T series_scale(T){ return T(1); }
+    template<typename T> static inline T series_ratio(std::size_t order){ return T(1)/static_cast<T>(order+1); }
 };
 
 struct positive_part{
@@ -118,6 +166,12 @@ struct negative_part{
     }
 };
 
+
+} // namespace detail
+
+#include "isotropic_divided_difference.h"
+
+namespace detail {
 
 template <typename Tensor, typename Func>
 class isotropic_tensor_function : public tensor_base<isotropic_tensor_function<Tensor, Func>>
@@ -154,33 +208,12 @@ public:
         _eigen_decomposition.decompose_eigenbasis();
         const auto l{_eigen_decomposition.eigenvalues()};
         const auto& P{_eigen_decomposition.projectors()};
-        std::array<value_type, Dim> f, ddf;
-        for(size_type i{0}; i<Dim; ++i){
-            f[i] = _func.apply(l[i]);
-            ddf[i] = _func.second_derivative(l[i]);
-        }
-        // f[l_a, l_b, l_c] with the widest pair in the denominator; where that cancels (relative eps^1/4),
-        // the mean of f''/2 at the nodes, exact for a linear f'' (accuracy ~1e-8 next to the switch)
-        auto divided_difference_3 = [&](size_type a, size_type b, size_type c){
-            if(std::fabs(l[a] - l[b]) > std::fabs(l[a] - l[c]) && std::fabs(l[a] - l[b]) > std::fabs(l[b] - l[c])){
-                std::swap(b, c);
-            }else if(std::fabs(l[b] - l[c]) > std::fabs(l[a] - l[c])){
-                std::swap(a, b);
-            }
-            const auto f_ab{divided_difference(l[a], l[b], f[a], f[b])}, f_bc{divided_difference(l[b], l[c], f[b], f[c])};
-            const auto tol{std::pow(std::numeric_limits<value_type>::epsilon(), value_type(0.25))};
-            if(std::fabs(l[a] - l[c]) <= tol*std::max(std::fabs(l[a]), std::fabs(l[c])) ||
-               std::fabs(f_ab - f_bc) <= tol*std::max(std::fabs(f_ab), std::fabs(f_bc))){
-                return (ddf[a] + ddf[b] + ddf[c])/6;
-            }
-            return (f_ab - f_bc)/(l[a] - l[c]);
-        };
         tensor<value_type, Dim, 6> G;
         for(size_type i{0}; i<Dim; ++i){
             for(size_type j{0}; j<Dim; ++j){
                 tensor<value_type, Dim, 2> M;
                 for(size_type k{0}; k<Dim; ++k){
-                    M += divided_difference_3(i, k, j)*P[k];
+                    M += isotropic_second_dd(_func, l[i], l[k], l[j])*P[k];
                 }
                 // G_abcdef = (P_i)_ac (M_ij)_de (P_j)_fb
                 G += outer_product<sequence<1,3>, sequence<4,5,6,2>>(P[i], otimes(M, P[j]));
@@ -201,20 +234,8 @@ public:
 
 private:
 
-    // f[a, b] from f_a = f(a), f_b = f(b); f' at the midpoint where f_a - f_b cancels (e.g. exp near 0,
-    // where the eigenvalues are distinct but the values are not)
-    constexpr inline value_type divided_difference(value_type const a, value_type const b, value_type const f_a, value_type const f_b)const noexcept{
-        if(std::fabs(f_a - f_b) <= std::sqrt(std::numeric_limits<value_type>::epsilon())*std::max(std::fabs(f_a), std::fabs(f_b))){
-            return _func.derivative((a + b)/2);
-        }
-        return (f_a - f_b)/(a - b);
-    }
-
-    constexpr inline auto evaluate_Gij()noexcept;
-
     tensor<value_type, Dim, 2> _data;
     tensor<value_type, Dim, 4> _deriv;
-    std::array<std::array<value_type, Dim>, Dim> _Gij;
     eigen_decomposition_wrapper<Tensor> _eigen_decomposition;
     Func _func;
 };

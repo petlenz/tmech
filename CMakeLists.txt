@@ -31,6 +31,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(TMECH_TENSOR_HEADER
+    ${TMECH_INCLUDE_DIR}/tmech/tensor/isotropic_divided_difference.h
     ${TMECH_INCLUDE_DIR}/tmech/tensor/confluent_divided_difference.h
     ${TMECH_INCLUDE_DIR}/tmech/tensor/abs_tensor_wrapper_bones.h
     ${TMECH_INCLUDE_DIR}/tmech/tensor/abs_tensor_wrapper_meat.h

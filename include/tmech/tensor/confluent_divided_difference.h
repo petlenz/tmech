@@ -8,7 +8,7 @@ using isotropic_exp = detail::exp;
 using isotropic_sqrt = detail::sqrt_;
 
 // The function object follows the native apply/derivative/second_derivative
-// interface and supplies derivative(x, order) for orders greater than two.
+// interface and may supply derivative(x, order) for orders greater than two.
 // This also permits parameterized functions without a central registry.
 template <typename Function, typename Value>
 inline Value isotropic_scalar_derivative(Function const& function,
@@ -16,14 +16,19 @@ inline Value isotropic_scalar_derivative(Function const& function,
     if (order == 0) return function.apply(x);
     if (order == 1) return function.derivative(x);
     if (order == 2) return function.second_derivative(x);
-    return function.derivative(x, order);
+    if constexpr (detail::has_isotropic_higher_derivative<Function, Value>::value)
+        return function.derivative(x, order);
+    else
+        throw std::invalid_argument("function does not provide higher scalar derivatives");
 }
 
-// [f; x, ..., x], with order + 1 equal points. Retains the operation order of
-// the CAS/Codegen analytic limit, including its higher-order behavior.
+// [f; x, ..., x], with order + 1 equal points. Built-in normalized
+// recurrences avoid forming an overflowing derivative and factorial.
 template <typename Function, typename Value>
 inline Value confluent_derivative(Function const& function, Value x,
                                   std::size_t order) {
+    if constexpr (detail::has_isotropic_series<Function, Value>::value)
+        return function.normalized_derivative(x, order);
     Value factorial{1};
     for (std::size_t j = 2; j <= order; ++j)
         factorial *= static_cast<Value>(j);
@@ -36,10 +41,14 @@ inline Value confluent_divided_difference_range(Function const& function,
     Value const* points, std::size_t lo, std::size_t hi, Value relative_tolerance) {
     if (lo == hi)
         return isotropic_scalar_derivative(function, points[lo], 0);
+    if (hi-lo == 1) return isotropic_first_dd(function,points[lo],points[hi]);
+    if (hi-lo == 2) return isotropic_second_dd(function,points[lo],points[lo+1],points[hi]);
+    Value series;
+    if (isotropic_cluster_series(function,points+lo,hi-lo+1,series)) return series;
     const Value span = points[hi] - points[lo];
     const Value scale = std::max(std::abs(points[lo]), std::abs(points[hi]));
     if (span == Value{0} || std::abs(span) <= relative_tolerance * scale)
-        return confluent_derivative(function, points[lo], hi - lo);
+        return confluent_derivative(function, points[lo]/Value(2)+points[hi]/Value(2), hi - lo);
     return (confluent_divided_difference_range(function, points, lo + 1, hi, relative_tolerance)
           - confluent_divided_difference_range(function, points, lo, hi - 1, relative_tolerance)) / span;
 }
@@ -47,9 +56,9 @@ inline Value confluent_divided_difference_range(Function const& function,
 
 // Confluent (Hermite) divided difference for an array/vector of real points.
 // Sort a copy: callers' eigenpair order and cached data remain unchanged.
-// The relative sqrt(epsilon) endpoint band and lower-endpoint analytic limit
-// are the established CAS/Codegen contract, distinct from the existing native
-// isotropic tensor derivative's value-cancellation regularization.
+// Orders one and two share the native tensor kernels. Built-in clustered
+// higher orders use a scaled Taylor series; general higher orders retain
+// recursive evaluation. See docs/spectral-migration.md for accuracy limits.
 template <typename Function, typename Points>
 inline auto confluent_divided_difference(Function const& function, Points points)
     -> typename Points::value_type {
