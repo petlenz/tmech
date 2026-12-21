@@ -1,4 +1,7 @@
-// Distributed under the BSD 3-Clause License; see LICENSE.
+/***************************************************************************
+ * Copyright (c) 2025-2026 Peter Lenz                                        *
+ * Distributed under the BSD 3-Clause License; see LICENSE.                 *
+ ***************************************************************************/
 #ifndef TMECH_CONFLUENT_DIVIDED_DIFFERENCE_H
 #define TMECH_CONFLUENT_DIVIDED_DIFFERENCE_H
 

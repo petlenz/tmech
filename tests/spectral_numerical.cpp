@@ -1,4 +1,4 @@
-// Distributed under the BSD 3-Clause License; see LICENSE.
+// Copyright (c) 2025-2026 Peter Lenz. BSD-3-Clause; see LICENSE.
 #include <tmech/tmech.h>
 #include <gtest/gtest.h>
 #include <vector>
