@@ -25,29 +25,23 @@ inline Value isotropic_scalar_derivative(Function const& function,
         throw std::invalid_argument("function does not provide higher scalar derivatives");
 }
 
-// [f; x, ..., x], with order + 1 equal points. Built-in normalized
-// recurrences avoid forming an overflowing derivative and factorial.
+// [f; x, ..., x], with order + 1 equal points. Series traits supply
+// normalized recurrences that avoid an overflowing derivative and factorial.
 template <typename Function, typename Value>
 inline Value confluent_derivative(Function const& function, Value x,
                                   std::size_t order) {
-    if constexpr (detail::has_isotropic_series<Function, Value>::value)
-        return function.normalized_derivative(x, order);
-    Value factorial{1};
-    for (std::size_t j = 2; j <= order; ++j)
-        factorial *= static_cast<Value>(j);
-    return isotropic_scalar_derivative(function, x, order) / factorial;
+    return detail::isotropic_normalized_derivative(function, x, order);
 }
 
 namespace detail {
 template <typename Function, typename Value>
 inline Value confluent_divided_difference_range(Function const& function,
     Value const* points, std::size_t lo, std::size_t hi, Value relative_tolerance) {
-    if (lo == hi)
-        return isotropic_scalar_derivative(function, points[lo], 0);
-    if (hi-lo == 1) return isotropic_first_dd(function,points[lo],points[hi]);
-    if (hi-lo == 2) return isotropic_second_dd(function,points[lo],points[lo+1],points[hi]);
-    Value series;
-    if (isotropic_cluster_series(function,points+lo,hi-lo+1,series)) return series;
+    if (lo == hi) return function.apply(points[lo]);
+    if (hi-lo == 1) return isotropic_first_dd(function, points[lo], points[hi]);
+    if (hi-lo == 2) return isotropic_second_dd(function, points[lo], points[lo+1], points[hi]);
+    if (const auto series = isotropic_cluster_series(function, points+lo, hi-lo+1))
+        return *series;
     const Value span = points[hi] - points[lo];
     const Value scale = std::max(std::abs(points[lo]), std::abs(points[hi]));
     if (span == Value{0} || std::abs(span) <= relative_tolerance * scale)
@@ -55,13 +49,22 @@ inline Value confluent_divided_difference_range(Function const& function,
     return (confluent_divided_difference_range(function, points, lo + 1, hi, relative_tolerance)
           - confluent_divided_difference_range(function, points, lo, hi - 1, relative_tolerance)) / span;
 }
+
+// Divided difference of sorted nodes without input checks. Tensor derivatives
+// use it, so non-finite eigenvalues propagate NaN at every order.
+template <typename Function, typename Value>
+inline Value sorted_confluent_divided_difference(Function const& function,
+    Value const* points, std::size_t count) {
+    const Value relative_tolerance = std::sqrt(std::numeric_limits<Value>::epsilon());
+    return confluent_divided_difference_range(function, points, 0, count - 1, relative_tolerance);
+}
 } // namespace detail
 
 // Confluent (Hermite) divided difference for an array/vector of real points.
 // Sort a copy: callers' eigenpair order and cached data remain unchanged.
-// Orders one and two share the native tensor kernels. Built-in clustered
-// higher orders use a scaled Taylor series; general higher orders retain
-// recursive evaluation. See docs/spectral-migration.md for accuracy limits.
+// Orders one and two share the native tensor kernels. Clustered higher orders
+// use a scaled Taylor series when isotropic_series_traits provides one; other
+// higher orders use recursive evaluation. See docs/spectral-migration.md.
 template <typename Function, typename Points>
 inline auto confluent_divided_difference(Function const& function, Points points)
     -> typename Points::value_type {
@@ -73,9 +76,7 @@ inline auto confluent_divided_difference(Function const& function, Points points
         if (!std::isfinite(point))
             throw std::invalid_argument("divided difference points must be finite");
     std::sort(points.begin(), points.end());
-    const Value relative_tolerance = std::sqrt(std::numeric_limits<Value>::epsilon());
-    return detail::confluent_divided_difference_range(function, points.data(), 0,
-                                                      points.size() - 1, relative_tolerance);
+    return detail::sorted_confluent_divided_difference(function, points.data(), points.size());
 }
 
 #endif

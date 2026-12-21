@@ -38,18 +38,6 @@ struct sqrt_{
     static constexpr inline auto second_derivative(T const& value){
         return -T(0.25)/std::sqrt(value)/value;
     }
-    // Normalized Taylor coefficients reuse the native low-order methods.
-    template<typename T> static inline T normalized_derivative(T value, std::size_t order){
-        if(order == 0) return apply(value);
-        if(order == 1) return derivative(value);
-        T coefficient = -T(0.125)/std::sqrt(value)/value;
-        for(std::size_t n=2; n<order; ++n)
-            coefficient *= series_ratio<T>(n)/series_scale(value);
-        return coefficient;
-    }
-    template<typename T> static constexpr T series_radius(){ return T(0.125); }
-    template<typename T> static inline T series_scale(T value){ return value; }
-    template<typename T> static inline T series_ratio(std::size_t order){ return (T(0.5)-static_cast<T>(order))/static_cast<T>(order+1); }
 };
 
 struct log{
@@ -79,18 +67,6 @@ struct log{
     static constexpr inline auto second_derivative(T const& value){
         return -(T(1)/value)/value;
     }
-    // Normalized Taylor coefficients reuse the native low-order methods.
-    template<typename T> static inline T normalized_derivative(T value, std::size_t order){
-        if(order == 0) return apply(value);
-        if(order == 1) return derivative(value);
-        T coefficient = -(T(0.5)/value)/value;
-        for(std::size_t n=2; n<order; ++n)
-            coefficient *= series_ratio<T>(n)/series_scale(value);
-        return coefficient;
-    }
-    template<typename T> static constexpr T series_radius(){ return T(0.125); }
-    template<typename T> static inline T series_scale(T value){ return value; }
-    template<typename T> static inline T series_ratio(std::size_t order){ return -static_cast<T>(order)/static_cast<T>(order+1); }
 };
 
 struct exp{
@@ -116,30 +92,6 @@ struct exp{
     static constexpr inline auto second_derivative(T const& value){
         return std::exp(value);
     }
-    // Normalized Taylor coefficients reuse the native low-order methods.
-    template<typename T> static inline T normalized_derivative(T value, std::size_t order){
-        if(order == 0) return apply(value);
-        if(order == 1) return derivative(value);
-        T coefficient = apply(value);
-        if(std::isfinite(coefficient)){
-            for(std::size_t n=2; n<=order; ++n) coefficient /= static_cast<T>(n);
-            return coefficient;
-        }
-        // Split the exponential before normalizing, so exp(x) may overflow
-        // while exp(x)/order! still has a finite result.
-        T left = std::exp(value/T(2)), right = left;
-        if(std::isfinite(left)){
-            for(std::size_t n=2; n<=order; ++n){
-                if(left>right) left /= static_cast<T>(n);
-                else right /= static_cast<T>(n);
-            }
-            return left*right;
-        }
-        return std::exp(value-std::lgamma(static_cast<T>(order)+T(1)));
-    }
-    template<typename T> static constexpr T series_radius(){ return T(1); }
-    template<typename T> static inline T series_scale(T){ return T(1); }
-    template<typename T> static inline T series_ratio(std::size_t order){ return T(1)/static_cast<T>(order+1); }
 };
 
 struct positive_part{
@@ -166,12 +118,6 @@ struct negative_part{
     }
 };
 
-
-} // namespace detail
-
-#include "isotropic_divided_difference.h"
-
-namespace detail {
 
 // Adapt externally cached eigenpairs to the same projector interface as the
 // native decomposition. Own the pairs so the expression cannot outlive them.
