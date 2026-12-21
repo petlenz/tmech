@@ -90,3 +90,12 @@ TEST(SpectralNumerical, FloatToleranceUsesTheValueType) {
                         (tmech::isotropic_scalar_derivative(kind,far,0)-tmech::isotropic_scalar_derivative(kind,lower,0))/(far-lower));
     }
 }
+
+TEST(SpectralNumerical, RejectsNonfinitePointsBeforeOrderingOrRecursion) {
+    for (double bad : {std::numeric_limits<double>::quiet_NaN(),
+                       std::numeric_limits<double>::infinity(),
+                       -std::numeric_limits<double>::infinity()}) {
+        EXPECT_THROW(tmech::confluent_divided_difference(Kind::exp,std::array{bad}),std::invalid_argument);
+        EXPECT_THROW(tmech::confluent_divided_difference(Kind::log,std::array{1.,bad,2.}),std::invalid_argument);
+    }
+}

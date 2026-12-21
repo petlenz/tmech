@@ -57,6 +57,9 @@ inline auto confluent_divided_difference(isotropic_function_kind kind, Points po
     static_assert(std::is_floating_point<Value>::value, "floating-point points required");
     if (points.empty())
         throw std::invalid_argument("a divided difference needs at least one point");
+    for (const Value point : points)
+        if (!std::isfinite(point))
+            throw std::invalid_argument("divided difference points must be finite");
     std::sort(points.begin(), points.end());
     const Value relative_tolerance = std::sqrt(std::numeric_limits<Value>::epsilon());
     return detail::confluent_divided_difference_range(kind, points.data(), 0,

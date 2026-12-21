@@ -7,7 +7,10 @@ The returned `eigen_decomposition_result<Value, Dim>` owns its arrays.
 
 `isotropic_scalar_derivative(kind, x, order)`, `confluent_derivative(kind, x, order)`
 and `confluent_divided_difference(kind, points)` support log, exp and sqrt.
-The last accepts a copied `std::array` or `std::vector`; empty input is rejected.
+The last accepts a copied `std::array` or `std::vector` of finite points; empty
+or nonfinite input throws `std::invalid_argument` before sorting or recursion.
+This prevents invalid recursive ranges for NaN/Inf points in the old duplicated
+routines; finite-point behavior is unchanged.
 Scalar derivatives extend tmech's existing isotropic functors. No eigensolver is
 introduced. CAS owns symbolic operations and its content cache; generated code
 uses these numerical APIs directly and needs no Codegen runtime header.

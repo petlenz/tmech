@@ -57,7 +57,9 @@ eigen_decomposition_base<_Tensor, _Derived>::decompose() noexcept {
 // transfer authorized by the copyright owner; see docs/spectral-migration.md).
 template <typename _Tensor, typename _Derived>
 inline auto eigen_decomposition_base<_Tensor, _Derived>::decompose_ascending() noexcept {
-  const auto [values, vectors] = decompose();
+  const auto eigenpairs = decompose();
+  const auto& values = std::get<0>(eigenpairs);
+  const auto& vectors = std::get<1>(eigenpairs);
   std::array<size_type, Dim> order{};
   std::iota(order.begin(), order.end(), size_type{0});
   std::sort(order.begin(), order.end(), [&](size_type a, size_type b) {
