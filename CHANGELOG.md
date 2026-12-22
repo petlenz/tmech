@@ -7,7 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-22
+
 ### Fixed
+- Small GEMV kernel: `is_small_gemv` had no bound on the row count, so
+  `dcontract(tensor<double,3,8>, tensor<double,3,2>)` (729 rows) overflowed the
+  MSVC parser stack with xsimd enabled (C1026). Rows are now capped at
+  `MAX_SMALL_GEMV_ROWS = 81`, which keeps 3D rank-4 and rank-6 contractions with a
+  rank-2 tensor on the fast path ([#49](https://github.com/petlenz/tmech/pull/49)).
+- `adaptor = adaptor` copies the values; the implicit (deprecated) copy assignment
+  rebound the view to the other pointer
+  ([#35](https://github.com/petlenz/tmech/issues/35)).
 - `eigen_decomposition` at near-repeated eigenvalues (#37): the 3D closed form is
   checked by its residuals and polished with Jacobi rotations when they fail; the
   2D path uses the cancellation-free `hypot` form; `decompose()` is idempotent.
@@ -26,6 +36,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (3D `log`: 110 µs → 6.4 µs). Unused private helpers of the old form removed.
 
 ### Added
+- Shared spectral numerical APIs for downstream symbolic and generated code
+  ([#47](https://github.com/petlenz/tmech/pull/47)):
+  `eigen_decomposition::decompose_ascending()` returns an owning
+  `eigen_decomposition_result` in ascending order (the native order and basis signs
+  are unchanged); the `log`, `exp` and `sqrt` scalar functors gain arbitrary-order
+  derivatives; `confluent_divided_difference` evaluates confluent divided
+  differences and throws `std::invalid_argument` for empty or non-finite points.
+- Isotropic tensor functions evaluate derivatives of any order from one cached
+  eigendecomposition: `f.derivative<N>()` has rank `2 + 2N`, and `derivative()` /
+  `second_derivative()` remain as orders one and two. Precomputed eigenpairs can be
+  passed directly, `isotropic_tensor_function(pairs, tmech::isotropic_log{})`, and
+  the expression owns its eigenvalues and projectors
+  (`isotropic_cached_decomposition`). `isotropic_log`, `isotropic_exp` and
+  `isotropic_sqrt` name the built-in functors. Extension points:
+  `isotropic_divided_difference_traits<F>` (closed-form kernels) and
+  `isotropic_series_traits<F>` (Taylor coefficients); orders above two need
+  `derivative(x, order)` or a series-traits specialization
+  ([#48](https://github.com/petlenz/tmech/pull/48)).
 - `isotropic_tensor_function(A, f)` takes a functor object, so the scalar function can
   carry parameters (for example the Seth–Hill strain `(x^(m/2) − 1)/m` with a runtime
   `m`). The object is copied into the expression and used for the value, `derivative()`
@@ -33,6 +61,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `isotropic_tensor_function<F>(A)` form is unchanged.
 
 ### Changed
+- Divided differences of isotropic tensor functions share stable kernels: closed
+  forms for `sqrt`, `log1p` / `expm1` for `log` / `exp`, midpoint Taylor series for
+  clustered eigenvalues of the built-in functions and a fixed 8-point Gauss rule for
+  custom functions. Near-repeated second derivatives improve from about 1e-4 to
+  about 1e-9 relative error.
+  Tensor derivatives of every order stay `noexcept` and give NaN for non-finite
+  eigenvalues ([#48](https://github.com/petlenz/tmech/pull/48)).
+- `adaptor<..., full<Dim>>` assigns through `raw_data()` like `tensor`: products are
+  evaluated straight into the target and other expressions are copied flat
+  (`dcontract(C, a)` into an adaptor about 40 % faster). As for `tensor`, aliasing
+  is the caller's responsibility: write `v = tmech::eval(v * b)` when the target is
+  an operand ([#35](https://github.com/petlenz/tmech/issues/35)).
 - `compute_decomposition()` / `sort_eigenvalues()` no longer take the unused
   `eigenvectors` flag (internal `detail` API).
 
@@ -112,7 +152,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   functions, a compile-time symbolic differentiation module (`symdiff`), and
   Abaqus UMAT/VUMAT adaptors.
 
-[Unreleased]: https://github.com/petlenz/tmech/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/petlenz/tmech/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/petlenz/tmech/compare/v1.2.0...v1.3.0
+[1.2.0]: https://github.com/petlenz/tmech/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/petlenz/tmech/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/petlenz/tmech/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/petlenz/tmech/releases/tag/v1.0.0

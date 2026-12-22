@@ -25,8 +25,8 @@ keywords:
   - expression templates
   - symbolic differentiation
   - finite element method
-version: 1.2.0
-date-released: "2026-07-22"
+version: 1.3.0
+date-released: "2026-12-22"
 doi: 10.5281/zenodo.21383707
 identifiers:
   - type: doi
