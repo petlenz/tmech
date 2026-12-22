@@ -583,6 +583,11 @@ constexpr inline auto sign(_Tensor && __tensor, typename std::decay<_Tensor>::ty
  * B = tmech::isotropic_tensor_function(A, seth_hill{1.0});
  * \endcode
  *
+ * @note Do not modify the input tensor after constructing the expression. An lvalue input
+ * is held by reference and decomposed on first use (value or any derivative); later calls
+ * reuse that decomposition, so a change to the input is seen only if nothing was evaluated
+ * yet. Construct a new expression for the new input.
+ *
  * @tparam _Function
  * @tparam _Tensor Tensor object
  * @param __tensor Tensor expression
@@ -593,6 +598,15 @@ constexpr inline auto isotropic_tensor_function(_Tensor && __tensor);
 
 template<typename _Function, typename _Tensor, typename >
 constexpr inline auto isotropic_tensor_function(_Tensor && __tensor, _Function const& __function);
+
+template<typename Value, std::size_t Dim> struct eigen_decomposition_result;
+
+// Construct the same function expression from already computed eigenpairs.
+// The expression copies them; later changes to pairs do not affect it.
+template<typename Value, std::size_t Dim, typename Function>
+inline auto isotropic_tensor_function(eigen_decomposition_result<Value, Dim> const& pairs,
+                                      Function const& function);
+
 
 
 /**

@@ -53,8 +53,7 @@ eigen_decomposition_base<_Tensor, _Derived>::decompose() noexcept {
   return std::make_tuple(eigenvalues(), eigenvectors());
 }
 
-// Transferred ordering adapter: Peter Lenz, NumSim CAS / Codegen (BSD-3-Clause
-// transfer authorized by the copyright owner; see docs/spectral-migration.md).
+// Own the ascending eigenpairs while preserving the native solver result.
 template <typename _Tensor, typename _Derived>
 inline auto eigen_decomposition_base<_Tensor, _Derived>::decompose_ascending() noexcept {
   const auto eigenpairs = decompose();
