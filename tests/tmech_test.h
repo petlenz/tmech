@@ -3554,6 +3554,30 @@ TEST(gtest, isotropic_tensor_function_functor_object_derivatives) {
   EXPECT_LT((second_derivative::isotropic_point_error<seth_hill_f<3>, 3>(1.3)), 1e-12);
 }
 
+// A rank-8 by rank-2 double contraction has 729 GEMV rows; it must compile
+// and agree with a plain loop over the contracted indices.
+TEST(gtest, dcontract_rank8_rank2_matches_loop) {
+  using T8 = tmech::tensor<double, 3, 8>;
+  using T2 = tmech::tensor<double, 3, 2>;
+  T8 A;
+  T2 B;
+  test_helpers::seeded_randn(A);
+  test_helpers::seeded_randn(B);
+
+  const tmech::tensor<double, 3, 6> C = tmech::dcontract(A, B);
+
+  const double *a = A.raw_data();
+  const double *b = B.raw_data();
+  const double *c = C.raw_data();
+  for (std::size_t r = 0; r < 729; ++r) {
+    double ref = 0.0;
+    for (std::size_t k = 0; k < 9; ++k) {
+      ref += a[r * 9 + k] * b[k];
+    }
+    EXPECT_NEAR(c[r], ref, 1e-12);
+  }
+}
+
 // --- symdiff end-to-end: a constitutive stress -> consistent tangent ---
 // Differentiate a linear-elastic stress law symbolically and check the
 // resulting fourth-order tangent against the closed-form modulus
