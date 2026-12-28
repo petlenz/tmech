@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `dot()` accepted one operand of higher order, so `dot(A, v)` with a
+  second-order `A` returned Aᵀv. Both operands must now be first order
+  ([#34](https://github.com/petlenz/tmech/issues/34)). This also rejects
+  `dot(v, A)`; write `inner_product<sequence<1>, sequence<1>>(v, A)` for v·A and
+  `inner_product<sequence<2>, sequence<1>>(A, v)` for A v.
+
 ## [1.3.0] - 2026-12-22
 
 ### Fixed

@@ -180,7 +180,9 @@ constexpr inline auto dot(_TensorLHS && __tensor_lhs, _TensorRHS && __tensor_rhs
     using TensorTypeLHS = typename std::decay<_TensorLHS>::type;
     using TensorTypeRHS = typename std::decay<_TensorRHS>::type;
 
-    static_assert ((TensorTypeLHS::rank() == 1) || (TensorTypeRHS::rank() == 1), "dot: is only available for first-order tensors");
+    static_assert((TensorTypeLHS::rank() == 1) && (TensorTypeRHS::rank() == 1),
+                  "dot(): both operands must be first-order tensors; "
+                  "use inner_product<sequence<2>, sequence<1>>(A, v) for the matrix-vector product A v.");
     static_assert(TensorTypeLHS::dimension() == TensorTypeRHS::dimension(), "dot: no matching dimensions");
 
     return inner_product<sequence<1>,sequence<1>>(std::forward<_TensorLHS>(__tensor_lhs), std::forward<_TensorRHS>(__tensor_rhs));
