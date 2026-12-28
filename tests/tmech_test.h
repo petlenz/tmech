@@ -3687,4 +3687,35 @@ TEST(gtest, symdiff_experimental_newton_solver_zero_pivot) {
 // polar decomposition
 // derivatives polar decomposition
 
+// cof and adj of a 1x1 tensor are [1], including a singular one
+TEST(gtest, cofAdjDim1) {
+  for (double const v : {2.0, -3.0, 0.0}) {
+    tmech::tensor<double, 1, 2> a, c, d;
+    a(0, 0) = v;
+    c = tmech::cof(a);
+    d = tmech::adj(a);
+    EXPECT_EQ(1.0, c(0, 0));
+    EXPECT_EQ(1.0, d(0, 0));
+    c = tmech::cof(a + a);
+    d = tmech::adj(a + a);
+    EXPECT_EQ(1.0, c(0, 0));
+    EXPECT_EQ(1.0, d(0, 0));
+  }
+}
+
+TEST(gtest, cofAdjDim2And3Values) {
+  tmech::tensor<double, 2, 2> a, cof2, adj2;
+  a = {1, 2, 3, 4};
+  cof2 = {4, -3, -2, 1};
+  adj2 = {4, -2, -3, 1};
+  EXPECT_EQ(true, tmech::almost_equal(tmech::cof(a), cof2, 1e-14));
+  EXPECT_EQ(true, tmech::almost_equal(tmech::adj(a), adj2, 1e-14));
+  tmech::tensor<double, 3, 2> b, cof3, adj3;
+  b = {1, 2, 3, 0, 4, 5, 1, 0, 6};
+  cof3 = {24, 5, -4, -12, 3, 2, -2, -5, 4};
+  adj3 = {24, -12, -2, 5, 3, -5, -4, 2, 4};
+  EXPECT_EQ(true, tmech::almost_equal(tmech::cof(b), cof3, 1e-14));
+  EXPECT_EQ(true, tmech::almost_equal(tmech::adj(b), adj3, 1e-14));
+}
+
 #endif // TST_GTEST_H

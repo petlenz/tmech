@@ -92,7 +92,8 @@ constexpr inline auto cofactor_wrapper<_Tensor>::evaluate_imp(_Result & result)n
 template <typename _Tensor>
 constexpr inline auto cofactor_wrapper<_Tensor>::evaluate_details(value_type * result, value_type const*const data)noexcept{
     if constexpr (dimension() == 1){
-      result[0] = safe_cast<value_type>(1.) / data[0];
+      // adj([a]) = cof([a]) = [1], also for a = 0
+      result[0] = safe_cast<value_type>(1.);
       return;
     }
 

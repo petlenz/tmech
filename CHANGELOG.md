@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `cof` and `adj` of a 1x1 tensor return 1 instead of `1/a`
+  ([#53](https://github.com/petlenz/tmech/issues/53)).
+
 ## [1.3.0] - 2026-12-22
 
 ### Fixed
