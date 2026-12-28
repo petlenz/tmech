@@ -69,6 +69,24 @@ jobs:
       working-directory: ${{ steps.strings.outputs.build-output-dir }}
       run: ctest --build-config ${{ matrix.build_type }} --output-on-failure
 
+  gcc14:
+    name: gcc-14
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/checkout@v4
+    - name: Configure CMake
+      run: >
+        cmake -B ${{ github.workspace }}/build
+        -DCMAKE_CXX_COMPILER=g++-14
+        -DCMAKE_C_COMPILER=gcc-14
+        -DCMAKE_BUILD_TYPE=Release
+        -S ${{ github.workspace }}
+    - name: Build
+      run: cmake --build ${{ github.workspace }}/build
+    - name: Test
+      working-directory: ${{ github.workspace }}/build
+      run: ctest --output-on-failure
+
   sanitizers:
     name: sanitizers (${{ matrix.xsimd == 'ON' && 'xsimd' || 'scalar' }})
     runs-on: ubuntu-latest
