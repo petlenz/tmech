@@ -116,8 +116,11 @@ private:
     template <typename Function, typename Direction, typename Result, typename T>
     static constexpr inline auto scalar_wrt_scalar(Function & __func, Direction const& __A, Result & __result, T const __eps)noexcept{
         const T inv_h{static_cast<T>(1.0)/__eps};
-        auto sample = [&](int __k){ return __func(__A + static_cast<T>(__k)*__eps); };
-        __result = stencil::template combine<T>(sample, inv_h);
+        std::array<T, stencil::size> f{};
+        for(std::size_t n{0}; n < stencil::size; ++n){
+            f[n] = __func(__A + static_cast<T>(stencil::node(n))*__eps);
+        }
+        __result = stencil::template combine<T>(f, inv_h);
     }
 
     template <typename Function, typename Direction, typename Result, typename T>
@@ -125,8 +128,11 @@ private:
         using output_type = decltype(__func(__A));
         using result_tensor = tensor<T, output_type::dimension(), output_type::rank()>;
         const T inv_h{static_cast<T>(1.0)/__eps};
-        auto sample = [&](int __k){ return result_tensor(__func(__A + static_cast<T>(__k)*__eps)); };
-        __result = stencil::template combine<result_tensor>(sample, inv_h);
+        std::array<result_tensor, stencil::size> f{};
+        for(std::size_t n{0}; n < stencil::size; ++n){
+            f[n] = __func(__A + static_cast<T>(stencil::node(n))*__eps);
+        }
+        __result = stencil::template combine<result_tensor>(f, inv_h);
     }
 
     template <typename Function, typename Direction, typename Result, typename T>
@@ -142,14 +148,13 @@ private:
         auto diff_kernal = [&](auto ...Numbers){
             auto tuple = std::make_tuple(Numbers...);
 
-            auto sample = [&](int __k){
-                set_basis<SymDirection...>::add(D, tuple, static_cast<T>(__k)*eps_half);
-                const auto v{__func(D)};
+            std::array<T, stencil::size> f{};
+            for(std::size_t n{0}; n < stencil::size; ++n){
+                set_basis<SymDirection...>::add(D, tuple, static_cast<T>(stencil::node(n))*eps_half);
+                f[n] = __func(D);
                 D = base;
-                return v;
-            };
-
-            set_basis<SymDirection...>::set(__result, tuple, stencil::template combine<T>(sample, inv_h));
+            }
+            set_basis<SymDirection...>::set(__result, tuple, stencil::template combine<T>(f, inv_h));
         };
         direction_loop::loop(diff_kernal);
     }
@@ -181,13 +186,13 @@ private:
           [&](auto... ONumbers) {
             auto tuple = std::make_tuple(ONumbers...);
 
-            auto sample = [&](int __k){
-                set_basis<SymDirection...>::add(D, tuple, static_cast<T>(__k)*eps_half);
-                func_result_tensor v{__func(D)};
+            std::array<func_result_tensor, stencil::size> f{};
+            for(std::size_t n{0}; n < stencil::size; ++n){
+                set_basis<SymDirection...>::add(D, tuple, static_cast<T>(stencil::node(n))*eps_half);
+                f[n] = __func(D);
                 D = base;
-                return v;
-            };
-            const func_result_tensor Blk{stencil::template combine<func_result_tensor>(sample, inv_h)};
+            }
+            const func_result_tensor Blk{stencil::template combine<func_result_tensor>(f, inv_h)};
 
             auto diff_kernal = [&](auto ...INumbers){
                 const auto tuple = std::make_tuple(ONumbers..., INumbers...);
