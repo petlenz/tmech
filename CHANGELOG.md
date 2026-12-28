@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `std::optional`, empty when the LU factorization meets a pivot whose reciprocal
   is not finite: a zero, a NaN, or a subnormal too small to be inverted
   ([#52](https://github.com/petlenz/tmech/issues/52)).
+- Stencil-size template parameter for `num_diff_central` and
+  `num_diff_sym_central`: `2` (default, `O(h²)`) or an odd `2k+1` (`O(h^2k)`),
+  e.g. `num_diff_central<void, 5>(f, x)`. The default step depends on the size:
+  unchanged for two points, `1e-3` for 5 and `5e-3` for 7
+  ([#27](https://github.com/petlenz/tmech/issues/27)).
 
 ### Fixed
 - `cof` and `adj` of a 1x1 tensor return 1 instead of `1/a`
@@ -19,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `det`, `inv` and `invf` accept a 1x1 tensor (rank-2 and rank-4 inverse), so the
   symbolic `det` and the derivatives of `cof`/`adj` compile in dimension 1
   ([#56](https://github.com/petlenz/tmech/issues/56)).
+- The scalar LU solver no longer crashes g++ 14 with an internal compiler error;
+  CI now also builds with g++ 14
+  ([#57](https://github.com/petlenz/tmech/issues/57)).
 
 ## [1.3.0] - 2026-12-22
 

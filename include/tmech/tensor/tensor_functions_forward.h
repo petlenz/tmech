@@ -8,6 +8,23 @@
 #ifndef TENSOR_FUNCTIONS_FORWARD_H
 #define TENSOR_FUNCTIONS_FORWARD_H
 
+namespace detail {
+// Default step per stencil: higher orders balance truncation against round-off
+// at a larger h. Two (and three) points keep the caller's two-point value.
+template<std::size_t _Points>
+constexpr inline double numdiff_default_step(double const __two_point)noexcept{
+    if constexpr (_Points < 5){
+        return __two_point;
+    }else if constexpr (_Points == 5){
+        return 1e-3;
+    }else if constexpr (_Points == 7){
+        return 5e-3;
+    }else{
+        return 1e-2;
+    }
+}
+}
+
 /**
  * @brief Compares two tensor expressions if they are almost equal.
  *
@@ -1009,15 +1026,25 @@ constexpr inline auto norm(tensor_base<Derived> const& data_base);
  *               return tmech::num_diff_central(func, F);
  *               };
  * auto ddFunc = tmech::num_diff_central<tmech::sequence<1,2,3,4>>(func, X);
+ *
+ * //higher-order stencil: 5-point central difference, O(h^4)
+ * auto dFunc4 = tmech::num_diff_central<void, 5>(func, X);
  * \endcode
  *
+ * @tparam _Position Index permutation of the assembled derivative (defaults to
+ * the natural order).
+ * @tparam _Points Central-difference stencil size: 2 (default) -> O(h^2), or an
+ * odd number 2k+1 -> O(h^(2k)), e.g. 5 -> O(h^4), 7 -> O(h^6). Higher orders
+ * reduce truncation error at the cost of extra function evaluations.
  * @param func Input type/function f(x), used for the numerical differentiation.
  * This type/function needs to provide an overloaded access operator(x).
  * @param x A given point, at which the function is evaluated.
- * @param __dx Is
+ * @param __h Step size. Default (and recommended for arguments of order one):
+ * 1e-7 for 2 points, 1e-3 for 5, 5e-3 for 7, 1e-2 for 9 and more.
  */
-template<typename _Position = void, typename _Function, typename _Point>
-inline auto num_diff_central(_Function __func, _Point const& __x, double const __h = 1e-7);
+template<typename _Position = void, std::size_t _Points = 2, typename _Function, typename _Point>
+inline auto num_diff_central(_Function __func, _Point const& __x,
+                             double const __h = detail::numdiff_default_step<_Points>(1e-7));
 
 
 /**
@@ -1048,15 +1075,25 @@ inline auto num_diff_central(_Function __func, _Point const& __x, double const _
  *               return tmech::num_diff_sym_central<Sym2x2>(func, F);
  *               };
  * auto ddfunc_res = tmech::num_diff_sym_central<Sym2x2, Sym4x4>(dfunc, X);
+ *
+ * //five points: the result symmetry comes first, std::tuple<> if there is none
+ * auto dfunc4 = tmech::num_diff_sym_central<Sym2x2, std::tuple<>, 5>(func, X);
  * \endcode
+ *
+ * @tparam _SymDirection Symmetry of the argument.
+ * @tparam _SymResult Symmetry of a tensor-valued derivative; std::tuple<> (the
+ * default) otherwise. It has to be written out when @p _Points is given.
+ * @tparam _Points Stencil size, see num_diff_central.
  *
  * @param func Input type/function f(x), used for the numerical differentiation.
  * This type/function needs to provide an overloaded access operator(x).
  * @param x A given point, at which the function is evaluated.
- * @param __dx Is
+ * @param __h Step size. Default: 5e-6 for 2 points, 1e-3 for 5, 5e-3 for 7,
+ * 1e-2 for 9 and more.
  */
-template<typename _SymDirection, typename _SymResult = std::tuple<>, typename _Function, typename _Point>
-inline auto num_diff_sym_central(_Function __func, _Point const& __x, double const __h = 5e-6);
+template<typename _SymDirection, typename _SymResult = std::tuple<>, std::size_t _Points = 2, typename _Function, typename _Point>
+inline auto num_diff_sym_central(_Function __func, _Point const& __x,
+                                 double const __h = detail::numdiff_default_step<_Points>(5e-6));
 
 template<typename T>
 constexpr inline auto convert_3D_to_2D(tensor<T, 3, 2> const& A);
