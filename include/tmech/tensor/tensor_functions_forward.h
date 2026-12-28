@@ -865,6 +865,7 @@ constexpr inline auto polar_decomposition(_Tensor && __tensor, bool const __newt
  * \f[ \SecondT{Y} = \sum_{i=1}^m \lambda_i \FirstT{e}_i \otimes \FirstT{e}_i = \sum_{i=1}^m \lambda_i \SecondT{E}_i,\f]
  * where \f$m\f$ is the number of non repeated eigenvalues, \f$\lambda_i\f$ are the corresponding eigenvalues,
  * \f$\FirstT{e}_i\f$ eigenvectors and \f$\SecondT{E}_i\f$ eigenbasen.
+ * A non-finite (NaN or infinite) entry anywhere in the tensor gives NaN eigenvalues and eigenvectors.
  *
  * Using eigenbases to get the inverse
  * \code{.cpp}

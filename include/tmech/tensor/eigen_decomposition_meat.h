@@ -233,6 +233,25 @@ eigen_decomposition_base<_Tensor, _Derived>::evaluate_eigenbasis() noexcept {
   }
 }
 
+// A non-finite entry anywhere gives NaN eigenpairs: the solvers' comparisons (std::max,
+// off2 > 0, convergence tests) would drop a NaN and return finite values.
+template <typename _Tensor, typename _Derived>
+constexpr inline bool
+eigen_decomposition_base<_Tensor, _Derived>::nonfinite_input() noexcept {
+  bool finite{true};
+  for (size_type i{0}; i < Dim; ++i)
+    for (size_type j{0}; j < Dim; ++j)
+      finite = finite && std::isfinite(_data(i, j));
+  if (finite)
+    return false;
+  constexpr value_type nan{std::numeric_limits<value_type>::quiet_NaN()};
+  for (size_type i{0}; i < Dim; ++i) {
+    _eigval[i] = nan;
+    _eigvectors[i].fill(nan);
+  }
+  return true;
+}
+
 // --- Static helpers ---
 
 // Repeated means closer than sqrt(eps) relative to the pair itself (scale invariant);
@@ -313,6 +332,8 @@ eigen_decomposition_base<_Tensor, _Derived>::sort_eigenvalues(
 template <typename _Tensor>
 constexpr inline auto
 eigen_decomposition_inline<_Tensor>::compute_decomposition() noexcept {
+  if (this->nonfinite_input())
+    return;
   if constexpr (Dim == 2) {
     evaluate_detail_2D(this->_data(0, 0), this->_data(0, 1), this->_data(1, 1));
   } else if constexpr (Dim == 3) {
@@ -612,6 +633,8 @@ constexpr inline auto eigen_decomposition_inline<_Tensor>::compute_eigenvector1(
 template <typename _Tensor>
 constexpr inline auto
 eigen_decomposition_lapack<_Tensor>::compute_decomposition() noexcept {
+  if (this->nonfinite_input())
+    return;
   // Make a working copy — LAPACK destroys the input matrix.
   // Note: for symmetric tensors, row-major == column-major,
   // so passing raw_data() directly to LAPACK is valid.

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `eigen_decomposition`: a non-finite entry anywhere in the input gives NaN
+  eigenvalues and eigenvectors ([#51](https://github.com/petlenz/tmech/issues/51)).
+  The 3D solver dropped a NaN off-diagonal entry and returned finite eigenpairs,
+  and the closed-form 2D and 3D paths ignored the lower triangle; isotropic tensor functions, their
+  derivatives and `polar_decomposition` built on it are now NaN as well. Results
+  for finite input are unchanged.
+
 ## [1.3.0] - 2026-12-22
 
 ### Fixed
