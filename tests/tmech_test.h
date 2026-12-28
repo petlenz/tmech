@@ -1085,6 +1085,56 @@ template <typename T, std::size_t Dim> inline auto well_conditioned_defgrad() {
     EXPECT_TRUE(almost_equal_tensor_scaled(ua_res, ua));                       \
   }
 
+// sequences that repeat a position are no permutation: they keep the index-wise
+// path, here o(i,j,k,l) = a(i,j) * b(j,k) as before
+#define outer_product_repeated_index(ValueType, Dim)                           \
+  TEST(gtest, outer_product_repeated_index_##ValueType##_##Dim) {              \
+    using T2 = tmech::tensor<ValueType, Dim, 2>;                               \
+    using T4 = tmech::tensor<ValueType, Dim, 4>;                               \
+    using SeqL = tmech::sequence<1, 2>;                                        \
+    using SeqR = tmech::sequence<2, 3>;                                        \
+    static_assert(!tmech::detail::outer_product_is_flat_v<                     \
+                  T4, T2, T2, tmech::sequence<0, 1>, tmech::sequence<1, 2>>);  \
+    static_assert(!tmech::detail::outer_product_is_flat_v<                     \
+                  T4, T2, T2, tmech::sequence<0, 1>, tmech::sequence<2, 4>>);  \
+    static_assert(tmech::detail::outer_product_is_flat_v<                      \
+                  T4, T2, T2, tmech::sequence<0, 2>, tmech::sequence<1, 3>>);  \
+    T2 a, b;                                                                   \
+    T4 c, ref, res;                                                            \
+    a = tmech::randn<ValueType, Dim, 2>();                                     \
+    b = tmech::randn<ValueType, Dim, 2>();                                     \
+    c = tmech::randn<ValueType, Dim, 4>();                                     \
+    for (std::size_t i{0}; i < Dim; ++i) {                                     \
+      for (std::size_t j{0}; j < Dim; ++j) {                                   \
+        for (std::size_t k{0}; k < Dim; ++k) {                                 \
+          for (std::size_t l{0}; l < Dim; ++l) {                               \
+            ref(i, j, k, l) = a(i, j) * b(j, k);                               \
+          }                                                                    \
+        }                                                                      \
+      }                                                                        \
+    }                                                                          \
+    res.fill(ValueType(-1));                                                   \
+    res = tmech::outer_product<SeqL, SeqR>(a, b);                              \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, ref));                         \
+    res = c;                                                                   \
+    res += tmech::outer_product<SeqL, SeqR>(a, b);                             \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, T4(c + ref)));                 \
+  }
+
+// a full adaptor as target of inv() equals the tensor result
+#define adaptor_full_inverse(ValueType, Dim)                                   \
+  TEST(gtest, adaptor_full_inverse_##ValueType##_##Dim) {                      \
+    using T2 = tmech::tensor<ValueType, Dim, 2>;                               \
+    T2 A, ref;                                                                 \
+    A = tmech::randn<ValueType, Dim, 2>() +                                    \
+        static_cast<ValueType>(2 * Dim) * tmech::eye<ValueType, Dim, 2>();     \
+    ref = tmech::inv(A);                                                       \
+    std::array<ValueType, Dim * Dim> storage{};                                \
+    tmech::adaptor<ValueType, Dim, 2, tmech::full<Dim>> view(storage.data());  \
+    view = tmech::inv(A);                                                      \
+    EXPECT_TRUE(almost_equal_tensor_scaled(T2(view), ref));                    \
+  }
+
 // trace of a second oder tensor — safe with randn
 #define Trace(ValueType, Dim)                                                  \
   TEST(gtest, trace_##ValueType##_##Dim) {                                     \
@@ -2736,6 +2786,17 @@ otimes_family(complexd, 3);
 otimes_family(complexf, 1);
 otimes_family(complexf, 2);
 otimes_family(complexf, 3);
+
+outer_product_repeated_index(double, 1);
+outer_product_repeated_index(double, 2);
+outer_product_repeated_index(double, 3);
+outer_product_repeated_index(float, 1);
+outer_product_repeated_index(float, 2);
+outer_product_repeated_index(float, 3);
+adaptor_full_inverse(double, 2);
+adaptor_full_inverse(double, 3);
+adaptor_full_inverse(float, 2);
+adaptor_full_inverse(float, 3);
 
 transposition_second_order_tensors(double, 1);
 transposition_second_order_tensors(double, 2);

@@ -12,8 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (tensors, `full` adaptors, element-wise expressions of them) write straight into the
   result in `=`, construction, `+=` and `-=`, instead of evaluating index by index:
   `o += otimes(a, b)` for 3D rank-2 tensors takes 170 instead of 326 instructions with
-  g++-13 and 95 instead of 365 with clang (`-O3 -march=znver3`); results are
-  bit-identical ([#44](https://github.com/petlenz/tmech/issues/44)).
+  g++-13 and 95 instead of 365 with clang (`-O3 -march=znver3`). Results are
+  bit-identical for plain and element-wise operands; lazy operands such as `a*b` or
+  `pow(a, 3)` now give exactly the result of evaluating the operand first, which can
+  differ from before in the last digit. Index sequences that are not a permutation
+  of the result's indices keep the old path
+  ([#44](https://github.com/petlenz/tmech/issues/44)).
+- `adaptor<..., full<Dim>> = inv(A)`, `cof(A)` and `adj(A)` now compile and give the
+  tensor results.
 
 ## [1.3.0] - 2026-12-22
 
