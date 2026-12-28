@@ -536,8 +536,9 @@ constexpr inline auto invf(_Tensor && __tensor, _Sequences...);
  * Singular means that partial pivoting meets a pivot whose reciprocal is not
  * finite: a zero, a NaN, or a subnormal too small to be inverted. There is no
  * tolerance. A matrix which is only singular up to round-off usually keeps a
- * small nonzero pivot and is inverted. With minor symmetry, singular refers to
- * the operator on symmetric second order tensors.
+ * small nonzero pivot and is inverted. A value can still hold non-finite entries
+ * if the inverse overflows or the operand is not finite. With minor symmetry,
+ * singular refers to the operator on symmetric second order tensors.
  * \code{.cpp}
  * tmech::tensor<double, 3, 4> A;
  * A.randn();

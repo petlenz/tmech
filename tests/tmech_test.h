@@ -3362,7 +3362,13 @@ template <typename T, std::size_t Dim> t4<T, Dim> full_diagonal(T const p) {
   return A;
 }
 
-template <typename T, std::size_t Dim> void pivot_tolerance() {
+// try_* runs the same factorization as inv / invf, so the entries are identical
+template <typename T, std::size_t Dim>
+void expect_identical(t4<T, Dim> const &A, t4<T, Dim> const &B) {
+  EXPECT_TRUE(std::equal(A.raw_data(), A.raw_data() + Dim * Dim * Dim * Dim, B.raw_data()));
+}
+
+template <typename T, std::size_t Dim> void pivot_boundary() {
   using limits = std::numeric_limits<T>;
   // 2^(max_exponent - 1) is the largest finite power of two
   T const smallest_regular{std::ldexp(T(1), 1 - limits::max_exponent)};
@@ -3402,14 +3408,14 @@ template <typename T, std::size_t Dim> void singular_and_regular() {
   t4<T, Dim> const C_outer{tmech::basis_change<sf>(C)};
   auto const C_inv{tmech::try_inv(C)};
   ASSERT_TRUE(C_inv.has_value());
-  EXPECT_TRUE(tmech::almost_equal(*C_inv, t4<T, Dim>{tmech::inv(C)}, eps));
+  expect_identical<T, Dim>(*C_inv, t4<T, Dim>{tmech::inv(C)});
   EXPECT_TRUE(tmech::almost_equal(tmech::dcontract(*C_inv, C), IIsym, eps));
   auto const C_explicit{tmech::try_inv(C, s12(), s34())};
   ASSERT_TRUE(C_explicit.has_value());
-  EXPECT_TRUE(tmech::almost_equal(*C_explicit, *C_inv, eps));
+  expect_identical<T, Dim>(*C_explicit, *C_inv);
   auto const C_perm{tmech::try_inv(C_outer, s14(), s23())};
   ASSERT_TRUE(C_perm.has_value());
-  EXPECT_TRUE(tmech::almost_equal(*C_perm, t4<T, Dim>{tmech::inv(C_outer, s14(), s23())}, eps));
+  expect_identical<T, Dim>(*C_perm, t4<T, Dim>{tmech::inv(C_outer, s14(), s23())});
   EXPECT_FALSE(tmech::try_inv(IxI).has_value());
   EXPECT_FALSE(tmech::try_inv(t4<T, Dim>{tmech::basis_change<sf>(IxI)}, s14(), s23()).has_value());
 
@@ -3418,7 +3424,7 @@ template <typename T, std::size_t Dim> void singular_and_regular() {
   M(0, 0, 1, 1) += T(1);
   auto const M_inv{tmech::try_inv(M)};
   ASSERT_TRUE(M_inv.has_value());
-  EXPECT_TRUE(tmech::almost_equal(*M_inv, t4<T, Dim>{tmech::inv(M)}, eps));
+  expect_identical<T, Dim>(*M_inv, t4<T, Dim>{tmech::inv(M)});
   t4<T, Dim> M_singular{C};
   for (std::size_t k = 0; k < Dim; ++k)
     for (std::size_t l = 0; l < Dim; ++l)
@@ -3429,16 +3435,16 @@ template <typename T, std::size_t Dim> void singular_and_regular() {
   t4<T, Dim> const F{C + T(2) * II};
   auto const F_inv{tmech::try_invf(F)};
   ASSERT_TRUE(F_inv.has_value());
-  EXPECT_TRUE(tmech::almost_equal(*F_inv, t4<T, Dim>{tmech::invf(F)}, eps));
+  expect_identical<T, Dim>(*F_inv, t4<T, Dim>{tmech::invf(F)});
   EXPECT_TRUE(tmech::almost_equal(tmech::dcontract(*F_inv, F), II, eps));
   auto const F_id{tmech::try_invf(F, sn())};
   ASSERT_TRUE(F_id.has_value());
-  EXPECT_TRUE(tmech::almost_equal(*F_id, *F_inv, eps));
+  expect_identical<T, Dim>(*F_id, *F_inv);
   t4<T, Dim> const F_outer{tmech::basis_change<sf>(F)};
   using back = tmech::sequence<1, 4, 2, 3>;
   auto const F_perm{tmech::try_invf(F_outer, back())};
   ASSERT_TRUE(F_perm.has_value());
-  EXPECT_TRUE(tmech::almost_equal(*F_perm, t4<T, Dim>{tmech::invf(F_outer, back())}, eps));
+  expect_identical<T, Dim>(*F_perm, t4<T, Dim>{tmech::invf(F_outer, back())});
   EXPECT_TRUE(tmech::try_inv(IIsym).has_value());
   EXPECT_FALSE(tmech::try_invf(IIsym).has_value());
   EXPECT_FALSE(tmech::try_invf(IIsym, sn()).has_value());
@@ -3457,13 +3463,58 @@ template <typename T, std::size_t Dim> void singular_and_regular() {
   EXPECT_TRUE(tmech::try_invf(t4<T, Dim>{tiny * II}).has_value());
 }
 
+// 0.1 + 0.2 != 0.3: singular only up to round-off, so there is a value
+template <std::size_t Dim> void near_singular() {
+  auto A{minor_diagonal<double, Dim>(1.0)};
+  A(0, 0, 1, 1) = 0.1 + 0.2;
+  A(1, 1, 0, 0) = 1.0;
+  A(1, 1, 1, 1) = 0.3;
+  auto const A_inv{tmech::try_inv(A)};
+  ASSERT_TRUE(A_inv.has_value());
+  EXPECT_GT(std::abs((*A_inv)(0, 0, 0, 0)), 1e15);
+  EXPECT_TRUE(std::isfinite((*A_inv)(0, 0, 0, 0)));
+  expect_identical<double, Dim>(*A_inv, t4<double, Dim>{tmech::inv(A)});
+}
+
+// a 1x1x1x1 tensor takes the closed form, with the same pivot boundary
+template <typename T> void dimension_one() {
+  using limits = std::numeric_limits<T>;
+  using s13 = tmech::sequence<1, 3>;
+  using s24 = tmech::sequence<2, 4>;
+  using sn = tmech::sequence<1, 2, 3, 4>;
+  t4<T, 1> A;
+  for (T const p : {T(0), -T(0), limits::denorm_min(), limits::quiet_NaN()}) {
+    A(0, 0, 0, 0) = p;
+    EXPECT_FALSE(tmech::try_inv(A).has_value()) << p;
+    EXPECT_FALSE(tmech::try_inv(A, s13(), s24()).has_value()) << p;
+    EXPECT_FALSE(tmech::try_invf(A).has_value()) << p;
+    EXPECT_FALSE(tmech::try_invf(A, sn()).has_value()) << p;
+  }
+  A(0, 0, 0, 0) = T(4);
+  for (auto const &A_inv : {tmech::try_inv(A), tmech::try_inv(A, s13(), s24()),
+                            tmech::try_invf(A), tmech::try_invf(A, sn())}) {
+    ASSERT_TRUE(A_inv.has_value());
+    EXPECT_EQ(T(0.25), (*A_inv)(0, 0, 0, 0));
+  }
+}
+
 } // namespace try_inverse
 
-TEST(gtest, try_inv_pivot_tolerance) {
-  try_inverse::pivot_tolerance<double, 2>();
-  try_inverse::pivot_tolerance<double, 3>();
-  try_inverse::pivot_tolerance<float, 2>();
-  try_inverse::pivot_tolerance<float, 3>();
+TEST(gtest, try_inv_near_singular_is_inverted) {
+  try_inverse::near_singular<2>();
+  try_inverse::near_singular<3>();
+}
+
+TEST(gtest, try_inv_dim1) {
+  try_inverse::dimension_one<double>();
+  try_inverse::dimension_one<float>();
+}
+
+TEST(gtest, try_inv_pivot_boundary) {
+  try_inverse::pivot_boundary<double, 2>();
+  try_inverse::pivot_boundary<double, 3>();
+  try_inverse::pivot_boundary<float, 2>();
+  try_inverse::pivot_boundary<float, 3>();
 }
 
 TEST(gtest, try_inv_singular_and_regular) {
