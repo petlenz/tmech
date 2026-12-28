@@ -10,6 +10,11 @@
 
 namespace detail {
 
+// True when both operands allow flat reads and the result exposes flat storage to write into.
+template <typename _Result, typename _LHS, typename _RHS>
+inline constexpr bool outer_product_is_flat_v = is_direct_assignable_v<_LHS> && is_direct_assignable_v<_RHS>
+        && ::tmech_detail::is_detected<has_raw_data, _Result&>::value;
+
 template <typename _LHS, typename _RHS, typename _SequenceLHS, typename _SequenceRHS>
 class outer_product_wrapper : public tensor_base<outer_product_wrapper<_LHS, _RHS, _SequenceLHS, _SequenceRHS>>
 {
@@ -43,7 +48,22 @@ public:
 
     constexpr inline auto evaluate()noexcept;
 
+    /// Writes the product straight into the flat storage of the result.
+    template<typename _Result, std::enable_if_t<outer_product_is_flat_v<_Result, data_type_LHS, data_type_RHS>> * = nullptr>
+    constexpr inline auto evaluate(_Result & __result)noexcept{
+        evaluate_flat<void>(__result);
+    }
+
+    /// Applies result = _Op::apply(result, product) in place, used by tensor::operator+= and -=.
+    template<typename _Op, typename _Result, std::enable_if_t<outer_product_is_flat_v<_Result, data_type_LHS, data_type_RHS>> * = nullptr>
+    constexpr inline auto evaluate_compound(_Result & __result)noexcept{
+        evaluate_flat<_Op>(__result);
+    }
+
 private:
+    template<typename _Op, typename _Result>
+    constexpr inline auto evaluate_flat(_Result & __result)noexcept;
+
     _LHS lhs;
     _RHS rhs;
 };

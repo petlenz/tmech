@@ -1020,6 +1020,71 @@ template <typename T, std::size_t Dim> inline auto well_conditioned_defgrad() {
                                         c, 5e-7));                             \
   }
 
+// otimes, otimesu and otimesl against explicit loops: assignment, construction,
+// += and -=, a lazy operand, a full adaptor as result and vector operands
+#define otimes_family(ValueType, Dim)                                          \
+  TEST(gtest, otimes_family_##ValueType##_##Dim) {                             \
+    using T1 = tmech::tensor<ValueType, Dim, 1>;                               \
+    using T2 = tmech::tensor<ValueType, Dim, 2>;                               \
+    using T3 = tmech::tensor<ValueType, Dim, 3>;                               \
+    using T4 = tmech::tensor<ValueType, Dim, 4>;                               \
+    T1 u, v;                                                                   \
+    T2 a, b, uv;                                                               \
+    T3 ua;                                                                     \
+    T4 c, ref, ref_u, ref_l, ref_lazy;                                         \
+    u = tmech::randn<ValueType, Dim, 1>();                                     \
+    v = tmech::randn<ValueType, Dim, 1>();                                     \
+    a = tmech::randn<ValueType, Dim, 2>();                                     \
+    b = tmech::randn<ValueType, Dim, 2>();                                     \
+    c = tmech::randn<ValueType, Dim, 4>();                                     \
+    for (std::size_t i{0}; i < Dim; ++i) {                                     \
+      for (std::size_t j{0}; j < Dim; ++j) {                                   \
+        uv(i, j) = u(i) * v(j);                                                \
+        for (std::size_t k{0}; k < Dim; ++k) {                                 \
+          ua(i, j, k) = u(i) * a(j, k);                                        \
+          for (std::size_t l{0}; l < Dim; ++l) {                               \
+            ref(i, j, k, l) = a(i, j) * b(k, l);                               \
+            ref_u(i, j, k, l) = a(i, k) * b(j, l);                             \
+            ref_l(i, j, k, l) = a(i, l) * b(j, k);                             \
+            ref_lazy(i, j, k, l) = (a(i, l) + b(i, l)) * b(j, k);              \
+          }                                                                    \
+        }                                                                      \
+      }                                                                        \
+    }                                                                          \
+    T4 res;                                                                    \
+    res = tmech::otimes(a, b);                                                 \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, ref));                         \
+    res = tmech::otimesu(a, b);                                                \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, ref_u));                       \
+    res = tmech::otimesl(a, b);                                                \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, ref_l));                       \
+    T4 constructed{tmech::otimesu(a, b)};                                      \
+    EXPECT_TRUE(almost_equal_tensor_scaled(constructed, ref_u));               \
+    res = c;                                                                   \
+    res += tmech::otimes(a, b);                                                \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, T4(c + ref)));                 \
+    res = c;                                                                   \
+    res -= tmech::otimesu(a, b);                                               \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, T4(c - ref_u)));               \
+    res = c;                                                                   \
+    res += tmech::otimesl(a, b);                                               \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, T4(c + ref_l)));               \
+    res = tmech::otimesl(a + b, b);                                            \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, ref_lazy));                    \
+    res = c + tmech::otimes(a, b);                                             \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, T4(c + ref)));                 \
+    std::array<ValueType, Dim * Dim * Dim * Dim> storage{};                    \
+    tmech::adaptor<ValueType, Dim, 4, tmech::full<Dim>> view(storage.data());  \
+    view = tmech::otimesu(a, b);                                               \
+    EXPECT_TRUE(almost_equal_tensor_scaled(T4(view), ref_u));                  \
+    T2 uv_res;                                                                 \
+    uv_res = tmech::otimes(u, v);                                              \
+    EXPECT_TRUE(almost_equal_tensor_scaled(uv_res, uv));                       \
+    T3 ua_res;                                                                 \
+    ua_res = tmech::otimes(u, a);                                              \
+    EXPECT_TRUE(almost_equal_tensor_scaled(ua_res, ua));                       \
+  }
+
 // trace of a second oder tensor — safe with randn
 #define Trace(ValueType, Dim)                                                  \
   TEST(gtest, trace_##ValueType##_##Dim) {                                     \
@@ -2658,6 +2723,19 @@ outer_product4(complexd, 3);
 outer_product4(complexf, 1);
 outer_product4(complexf, 2);
 outer_product4(complexf, 3);
+
+otimes_family(double, 1);
+otimes_family(double, 2);
+otimes_family(double, 3);
+otimes_family(float, 1);
+otimes_family(float, 2);
+otimes_family(float, 3);
+otimes_family(complexd, 1);
+otimes_family(complexd, 2);
+otimes_family(complexd, 3);
+otimes_family(complexf, 1);
+otimes_family(complexf, 2);
+otimes_family(complexf, 3);
 
 transposition_second_order_tensors(double, 1);
 transposition_second_order_tensors(double, 2);

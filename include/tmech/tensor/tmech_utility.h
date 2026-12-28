@@ -380,6 +380,10 @@ using has_evaluate = decltype(std::declval<Type>().evaluate(std::declval<Argumen
 template<typename Type>
 using has_direct_access_t = decltype(std::declval<const Type&>().direct_access(std::size_t{}));
 
+// Detects expr.evaluate_compound<Op>(result), which applies result = Op(result, expr) in place.
+template<typename Type, typename Op, typename Result>
+using has_evaluate_compound = decltype(std::declval<Type&>().template evaluate_compound<Op>(std::declval<Result>()));
+
 template<typename Type>
 using has_batch_access_t = decltype(std::declval<const Type>().batch_access(std::size_t{}));
 
