@@ -17,7 +17,7 @@ it with the magnitude of the argument otherwise.
 ===================  ====================  ========================
 Points               ``num_diff_central``  ``num_diff_sym_central``
 ===================  ====================  ========================
-2 (order 2)          1e-7                  5e-6
+2 or 3 (order 2)     1e-7                  5e-6
 5 (order 4)          1e-3                  1e-3
 7 (order 6)          5e-3                  5e-3
 9 and more           1e-2                  1e-2
