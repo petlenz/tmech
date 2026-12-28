@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- The scalar LU solver no longer crashes g++ 14 with an internal compiler error;
+  CI now also builds with g++ 14
+  ([#57](https://github.com/petlenz/tmech/issues/57)).
+
 ## [1.3.0] - 2026-12-22
 
 ### Fixed

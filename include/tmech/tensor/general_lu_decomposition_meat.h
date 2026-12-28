@@ -33,7 +33,8 @@ constexpr inline auto general_lu_solver::apply(Jacobian & A, Residuum const& R, 
 
 template<typename Jacobian, typename Residuum, typename Vector_x>
 inline auto general_lu_solver::apply_pivoted(Jacobian & A, Residuum const& R, Vector_x & x)noexcept{
-    constexpr std::size_t N{std::tuple_size_v<Residuum>};
+    // "=" instead of braces: g++ 14 crashes on a braced array bound used in the lambdas below
+    constexpr std::size_t N = std::tuple_size_v<Residuum>;
     using T = std::decay_t<decltype(std::get<0>(R))>;
     T m[N][N]{};
     T b[N]{};
