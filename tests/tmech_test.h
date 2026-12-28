@@ -1060,6 +1060,16 @@ template <typename T, std::size_t Dim> inline auto well_conditioned_defgrad() {
     EXPECT_TRUE(almost_equal_tensor_scaled(res, ref_l));                       \
     T4 constructed{tmech::otimesu(a, b)};                                      \
     EXPECT_TRUE(almost_equal_tensor_scaled(constructed, ref_u));               \
+    /* construction and eval skip the zero fill only where every entry */      \
+    /* is written */                                                           \
+    static_assert(tmech::detail::evaluate_writes_all<                          \
+                  decltype(tmech::otimes(a, b)), T4 &>::value);                \
+    static_assert(!tmech::detail::evaluate_writes_all<                         \
+                  decltype(tmech::dcontract(c, c)), T4 &>::value);             \
+    const T4 constructed_o = tmech::otimes(a, b);                              \
+    EXPECT_TRUE(almost_equal_tensor_scaled(constructed_o, ref));               \
+    const T4 evaluated_l{tmech::eval(tmech::otimesl(a, b))};                   \
+    EXPECT_TRUE(almost_equal_tensor_scaled(evaluated_l, ref_l));               \
     res = c;                                                                   \
     res += tmech::otimes(a, b);                                                \
     EXPECT_TRUE(almost_equal_tensor_scaled(res, T4(c + ref)));                 \
@@ -1103,6 +1113,9 @@ template <typename T, std::size_t Dim> inline auto well_conditioned_defgrad() {
     T4 c, ref, res;                                                            \
     a = tmech::randn<ValueType, Dim, 2>();                                     \
     b = tmech::randn<ValueType, Dim, 2>();                                     \
+    static_assert(!tmech::detail::evaluate_writes_all<                         \
+                  decltype(tmech::outer_product<SeqL, SeqR>(a, b)),            \
+                  T4 &>::value);                                               \
     c = tmech::randn<ValueType, Dim, 4>();                                     \
     for (std::size_t i{0}; i < Dim; ++i) {                                     \
       for (std::size_t j{0}; j < Dim; ++j) {                                   \

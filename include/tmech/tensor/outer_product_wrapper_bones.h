@@ -68,6 +68,9 @@ public:
 
     constexpr inline auto evaluate()noexcept;
 
+    // evaluate(result) below writes every entry, so a new result need not be zeroed first
+    static constexpr bool evaluate_writes_all{true};
+
     /// Writes the product straight into the flat storage of the result.
     template<typename _Result, std::enable_if_t<outer_product_is_flat_v<_Result, data_type_LHS, data_type_RHS, sequence_lhs, sequence_rhs>> * = nullptr>
     constexpr inline auto evaluate(_Result & __result)noexcept{

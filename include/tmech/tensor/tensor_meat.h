@@ -359,7 +359,7 @@ tensor<T, Dim, Rank>::tensor(std::initializer_list<value_type> const& l)noexcept
      * The extended copy constructor.
      */
 template<typename T, std::size_t Dim, std::size_t Rank>
-template<typename _Tensor,  std::enable_if_t<is_tensor_type<_Tensor>::value> *>
+template<typename _Tensor,  std::enable_if_t<is_tensor_type<_Tensor>::value && !detail::evaluate_writes_all<_Tensor, tensor<T, Dim, Rank>&>::value> *>
 tensor<T, Dim, Rank>::tensor(_Tensor const& __tensor)noexcept:
     _data()
 {

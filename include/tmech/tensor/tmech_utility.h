@@ -384,6 +384,15 @@ using has_direct_access_t = decltype(std::declval<const Type&>().direct_access(s
 template<typename Type, typename Op, typename Result>
 using has_evaluate_compound = decltype(std::declval<Type&>().template evaluate_compound<Op>(std::declval<Result>()));
 
+// True when expr.evaluate(result) exists and writes every entry of result
+// (expr declares evaluate_writes_all), so the result needs no zero fill first.
+template<typename Type, typename Result, typename = void>
+struct evaluate_writes_all : std::false_type {};
+
+template<typename Type, typename Result>
+struct evaluate_writes_all<Type, Result, std::void_t<has_evaluate<Type, Result>, decltype(Type::evaluate_writes_all)>>
+    : std::bool_constant<Type::evaluate_writes_all> {};
+
 template<typename Type>
 using has_batch_access_t = decltype(std::declval<const Type>().batch_access(std::size_t{}));
 
