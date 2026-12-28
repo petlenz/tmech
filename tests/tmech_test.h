@@ -2228,6 +2228,163 @@ TEST(gtest, numdiff_tensor_inv_2) {
 }
 
 //==========================================================================
+// num_diff_central stencil size: higher-order central differences
+//==========================================================================
+
+TEST(gtest, numdiffStencilWeights) {
+  constexpr auto w1 = tmech::detail::numdiff_stencil<2>::weights();
+  constexpr auto w2 = tmech::detail::numdiff_stencil<5>::weights();
+  constexpr auto w3 = tmech::detail::numdiff_stencil<7>::weights();
+  EXPECT_EQ(w1[0], 0.5);
+  EXPECT_DOUBLE_EQ(w2[0], 2.0 / 3.0);
+  EXPECT_DOUBLE_EQ(w2[1], -1.0 / 12.0);
+  EXPECT_DOUBLE_EQ(w3[0], 3.0 / 4.0);
+  EXPECT_DOUBLE_EQ(w3[1], -3.0 / 20.0);
+  EXPECT_DOUBLE_EQ(w3[2], 1.0 / 60.0);
+}
+
+// Halving h divides the error by 2^(2k): 4, 16 and 64.
+TEST(gtest, numdiffStencilConvergenceOrder) {
+  auto f = [](double x) { return std::exp(x) * std::sin(2 * x); };
+  const double x0 = 0.7;
+  const double exact = std::exp(x0) * (std::sin(2 * x0) + 2 * std::cos(2 * x0));
+  const double h = 0.1;
+  const auto err = [&](double d) { return std::abs(d - exact); };
+  EXPECT_NEAR(err(tmech::num_diff_central<void, 2>(f, x0, h)) /
+                  err(tmech::num_diff_central<void, 2>(f, x0, h / 2)),
+              4.0, 0.2);
+  EXPECT_NEAR(err(tmech::num_diff_central<void, 5>(f, x0, h)) /
+                  err(tmech::num_diff_central<void, 5>(f, x0, h / 2)),
+              16.0, 0.8);
+  EXPECT_NEAR(err(tmech::num_diff_central<void, 7>(f, x0, h)) /
+                  err(tmech::num_diff_central<void, 7>(f, x0, h / 2)),
+              64.0, 3.0);
+}
+
+// The higher-order default steps have to pay off without the caller passing h.
+TEST(gtest, numdiffStencilDefaultStep) {
+  auto f = [](double x) { return std::exp(x) * std::sin(2 * x); };
+  const double x0 = 0.7;
+  const double exact = std::exp(x0) * (std::sin(2 * x0) + 2 * std::cos(2 * x0));
+  EXPECT_NEAR((tmech::num_diff_central<void, 5>(f, x0)), exact, 2e-11);
+  EXPECT_NEAR((tmech::num_diff_central<void, 7>(f, x0)), exact, 2e-12);
+}
+
+// The default is the two-point rule with h = 1e-7, bit for bit.
+TEST(gtest, numdiffStencilDefaultIsTwoPoint) {
+  auto f = [](double x) { return x * x * x; };
+  const double h = 1e-7;
+  const double x0 = 1.3;
+  EXPECT_EQ(tmech::num_diff_central(f, x0),
+            (f(x0 + h) - f(x0 - h)) * (1.0 / (2 * h)));
+
+  auto A = test_helpers::well_conditioned_nonsym_rank2<double, 3>();
+  auto g = [](auto const &t) { return t(0, 0) * t(1, 1) * t(2, 2); };
+  auto dg = tmech::num_diff_central(g, A);
+  for (std::size_t i = 0; i < 3; ++i) {
+    for (std::size_t j = 0; j < 3; ++j) {
+      auto Ap = A;
+      auto Am = A;
+      Ap(i, j) += h;
+      Am(i, j) -= h;
+      EXPECT_EQ(dg(i, j), (g(Ap) - g(Am)) * (1.0 / (2 * h)));
+    }
+  }
+}
+
+// tensor-wrt-scalar with a cubic coefficient: g(s)=s^3*A, dg/ds=3s^2*A. The
+// 5-point stencil is exact for a cubic, the 2-point one is not.
+TEST(gtest, numdiffStencilTensorWrtScalar) {
+  auto A = test_helpers::well_conditioned_nonsym_rank2<double, 3>();
+  const double s0 = 1.1;
+  auto g = [&](double s) {
+    return tmech::tensor<double, 3, 2>(std::pow(s, 3) * A);
+  };
+  tmech::tensor<double, 3, 2> exact = 3.0 * s0 * s0 * A;
+  auto d2 = tmech::num_diff_central<void, 2>(g, s0, 1e-2);
+  auto d5 = tmech::num_diff_central<void, 5>(g, s0, 1e-2);
+  EXPECT_LT(tmech::norm(d5 - exact), tmech::norm(d2 - exact) * 1e-6);
+}
+
+// 1/det(A) is not polynomial in any entry: d/dA = -cof(A)/det(A)^2.
+TEST(gtest, numdiffStencilTensorInverseDet) {
+  auto A = test_helpers::well_conditioned_nonsym_rank2<double, 3>();
+  auto func = [](auto const &t) { return 1.0 / tmech::det(t); };
+  const double J = tmech::det(A);
+  tmech::tensor<double, 3, 2> exact = (-1.0 / (J * J)) * tmech::cof(A);
+  EXPECT_TENSOR_NEAR(exact, (tmech::num_diff_central<void, 5>(func, A)), 1e-11,
+                     1e-11);
+  EXPECT_TENSOR_NEAR(exact, (tmech::num_diff_central<void, 7>(func, A)), 1e-11,
+                     1e-11);
+}
+
+// d inv(A)_ij / dA_kl = -inv_ik inv_lj, also with the result indices permuted.
+TEST(gtest, numdiffStencilTensorWrtTensorPermutation) {
+  auto A = test_helpers::well_conditioned_nonsym_rank2<double, 3>();
+  auto func = [](auto const &t) { return tmech::inv(t); };
+  const tmech::tensor<double, 3, 2> Ai = tmech::inv(A);
+  tmech::tensor<double, 3, 4> ijkl, ikjl;
+  for (std::size_t i = 0; i < 3; ++i)
+    for (std::size_t j = 0; j < 3; ++j)
+      for (std::size_t k = 0; k < 3; ++k)
+        for (std::size_t l = 0; l < 3; ++l) {
+          ijkl(i, j, k, l) = -Ai(i, k) * Ai(l, j);
+          ikjl(i, k, j, l) = ijkl(i, j, k, l);
+        }
+  using Natural = tmech::sequence<1, 2, 3, 4>;
+  using Swapped = tmech::sequence<1, 3, 2, 4>;
+  EXPECT_TENSOR_NEAR(ijkl, (tmech::num_diff_central<Natural, 5>(func, A)),
+                     1e-11, 1e-11);
+  EXPECT_TENSOR_NEAR(ijkl, (tmech::num_diff_central<Natural, 7>(func, A)),
+                     1e-11, 1e-11);
+  EXPECT_TENSOR_NEAR(ikjl, (tmech::num_diff_central<Swapped, 5>(func, A)),
+                     1e-11, 1e-11);
+  EXPECT_TENSOR_NEAR(ikjl, (tmech::num_diff_central<Swapped, 7>(func, A)),
+                     1e-11, 1e-11);
+}
+
+// All stencil sizes of the symmetric variant match the analytic derivative.
+TEST(gtest, numdiffStencilSymMatchesAnalytic) {
+  using Sym2x2 = std::tuple<tmech::sequence<1, 2>, tmech::sequence<2, 1>>;
+  using Sym4x4 =
+      std::tuple<tmech::sequence<1, 2, 3, 4>, tmech::sequence<2, 1, 3, 4>,
+                 tmech::sequence<1, 2, 4, 3>, tmech::sequence<2, 1, 4, 3>>;
+  symdiff::variable<tmech::tensor<double, 3, 2>, 0> x;
+  tmech::tensor<double, 3, 2> a{2.0306, 0.162,  2.0208, 0.162, 1.245,
+                                0,      2.0208, 0,      2.561};
+  auto df = symdiff::derivative<1>(tmech::log(x), x);
+  auto ana = df(std::make_tuple(a));
+  auto lamb = [](auto const &t) { return tmech::log(t); };
+  EXPECT_TENSOR_NEAR(
+      (tmech::num_diff_sym_central<Sym2x2, Sym4x4, 2>(lamb, a)), ana, 5e-6,
+      5e-6);
+  EXPECT_TENSOR_NEAR(
+      (tmech::num_diff_sym_central<Sym2x2, Sym4x4, 5>(lamb, a)), ana, 1e-10,
+      1e-10);
+  EXPECT_TENSOR_NEAR(
+      (tmech::num_diff_sym_central<Sym2x2, Sym4x4, 7>(lamb, a)), ana, 1e-10,
+      1e-10);
+}
+
+// Each sample differs from the argument only in the perturbed symmetric pair:
+// no drift is carried over from earlier samples.
+TEST(gtest, numdiffStencilSymRestoresBasePoint) {
+  using Sym2x2 = std::tuple<tmech::sequence<1, 2>, tmech::sequence<2, 1>>;
+  tmech::tensor<double, 3, 2> a{2.0306, 0.162,  2.0208, 0.162, 1.245,
+                                0.1,    2.0208, 0.1,    2.561};
+  std::size_t max_changed = 0;
+  auto func = [&](auto const &t) {
+    std::size_t changed = 0;
+    for (std::size_t i = 0; i < 9; ++i)
+      changed += t.raw_data()[i] != a.raw_data()[i];
+    max_changed = std::max(max_changed, changed);
+    return tmech::trace(t);
+  };
+  tmech::num_diff_sym_central<Sym2x2, std::tuple<>, 7>(func, a);
+  EXPECT_EQ(max_changed, 2u);
+}
+
+//==========================================================================
 // Test instantiations
 //==========================================================================
 
@@ -3686,5 +3843,36 @@ TEST(gtest, symdiff_experimental_newton_solver_zero_pivot) {
 // exp nonsymmetric tensors
 // polar decomposition
 // derivatives polar decomposition
+
+// cof and adj of a 1x1 tensor are [1], including a singular one
+TEST(gtest, cofAdjDim1) {
+  for (double const v : {2.0, -3.0, 0.0}) {
+    tmech::tensor<double, 1, 2> a, c, d;
+    a(0, 0) = v;
+    c = tmech::cof(a);
+    d = tmech::adj(a);
+    EXPECT_EQ(1.0, c(0, 0));
+    EXPECT_EQ(1.0, d(0, 0));
+    c = tmech::cof(a + a);
+    d = tmech::adj(a + a);
+    EXPECT_EQ(1.0, c(0, 0));
+    EXPECT_EQ(1.0, d(0, 0));
+  }
+}
+
+TEST(gtest, cofAdjDim2And3Values) {
+  tmech::tensor<double, 2, 2> a, cof2, adj2;
+  a = {1, 2, 3, 4};
+  cof2 = {4, -3, -2, 1};
+  adj2 = {4, -2, -3, 1};
+  EXPECT_EQ(true, tmech::almost_equal(tmech::cof(a), cof2, 1e-14));
+  EXPECT_EQ(true, tmech::almost_equal(tmech::adj(a), adj2, 1e-14));
+  tmech::tensor<double, 3, 2> b, cof3, adj3;
+  b = {1, 2, 3, 0, 4, 5, 1, 0, 6};
+  cof3 = {24, 5, -4, -12, 3, 2, -2, -5, 4};
+  adj3 = {24, -12, -2, 5, 3, -5, -4, 2, 4};
+  EXPECT_EQ(true, tmech::almost_equal(tmech::cof(b), cof3, 1e-14));
+  EXPECT_EQ(true, tmech::almost_equal(tmech::adj(b), adj3, 1e-14));
+}
 
 #endif // TST_GTEST_H
