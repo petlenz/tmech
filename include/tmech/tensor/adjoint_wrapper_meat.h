@@ -141,11 +141,9 @@ constexpr inline auto adjoint_wrapper<_Tensor>::evaluate_imp(_Result & result)no
 template <typename _Tensor>
 constexpr inline auto adjoint_wrapper<_Tensor>::evaluate_details(value_type * result, value_type const* data)noexcept{
     if constexpr (dimension() == 1){
-      result[0] = safe_cast<value_type>(1.) / data[0];
-      return;
-    }
-
-    if constexpr (rank() == 2) {
+      // adj([a]) = cof([a]) = [1], also for a = 0
+      result[0] = safe_cast<value_type>(1.);
+    } else if constexpr (rank() == 2) {
         if constexpr (dimension() == 2) {
             adjoint_details_22(result, data[0], data[1],
                     data[2], data[3]);
