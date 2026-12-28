@@ -3718,4 +3718,86 @@ TEST(gtest, cofAdjDim2And3Values) {
   EXPECT_EQ(true, tmech::almost_equal(tmech::adj(b), adj3, 1e-14));
 }
 
+// det and inv of a 1x1 tensor, plain, expression and rank-4 arguments
+TEST(gtest, detInvDim1) {
+  for (double const v : {2.0, -3.0}) {
+    tmech::tensor<double, 1, 2> a, b;
+    a(0, 0) = v;
+    EXPECT_EQ(v, tmech::det(a));
+    EXPECT_EQ(2 * v, tmech::det(a + a));
+    b = tmech::inv(a);
+    EXPECT_DOUBLE_EQ(1 / v, b(0, 0));
+    b = tmech::inv(a + a);
+    EXPECT_DOUBLE_EQ(1 / (2 * v), b(0, 0));
+    b = tmech::invf(a);
+    EXPECT_DOUBLE_EQ(1 / v, b(0, 0));
+
+    tmech::tensor<double, 1, 4> A, B;
+    A(0, 0, 0, 0) = v;
+    B = tmech::inv(A);
+    EXPECT_DOUBLE_EQ(1 / v, B(0, 0, 0, 0));
+    B = tmech::invf(A);
+    EXPECT_DOUBLE_EQ(1 / v, B(0, 0, 0, 0));
+    B = tmech::inv(A, tmech::sequence<1, 3>(), tmech::sequence<2, 4>());
+    EXPECT_DOUBLE_EQ(1 / v, B(0, 0, 0, 0));
+  }
+}
+
+// a singular tensor is a precondition violation, as in 2D and 3D
+TEST(gtest, invDim1Singular) {
+  tmech::tensor<double, 1, 2> a, b;
+  a(0, 0) = 0;
+  EXPECT_DEBUG_DEATH(b = tmech::inv(a), "");
+#ifdef NDEBUG
+  EXPECT_TRUE(std::isinf(b(0, 0)));
+#endif
+}
+
+TEST(gtest, detInvDim2And3Values) {
+  tmech::tensor<double, 2, 2> a, inv2, r2;
+  a = {1, 2, 3, 4};
+  inv2 = {-2, 1, 1.5, -0.5};
+  EXPECT_DOUBLE_EQ(-2, tmech::det(a));
+  r2 = tmech::inv(a);
+  EXPECT_EQ(true, tmech::almost_equal(r2, inv2, 1e-14));
+  tmech::tensor<double, 3, 2> b, inv3, r3;
+  b = {1, 2, 3, 0, 4, 5, 1, 0, 6};
+  inv3 = {24, -12, -2, 5, 3, -5, -4, 2, 4};
+  inv3 = inv3 / 22.;
+  EXPECT_DOUBLE_EQ(22, tmech::det(b));
+  r3 = tmech::inv(b);
+  EXPECT_EQ(true, tmech::almost_equal(r3, inv3, 1e-14));
+}
+
+TEST(gtest, symdiffDim1) {
+  symdiff::variable<tmech::tensor<double, 1, 2>, 0> X;
+  tmech::tensor<double, 1, 2> a;
+  a(0, 0) = 2;
+  auto const data = std::make_tuple(a);
+
+  EXPECT_DOUBLE_EQ(2, tmech::det(X)(data));
+
+  auto const det = [](auto const &t) { return tmech::det(t); };
+  auto const d_det = symdiff::derivative<1>(tmech::det(X), X)(data);
+  EXPECT_EQ(true, tmech::almost_equal(tmech::num_diff_central(det, a), d_det, 1e-8));
+
+  auto const inv = [](auto const &t) { return tmech::inv(t); };
+  auto const d_inv = symdiff::derivative<1>(tmech::inv(X), X)(data);
+  EXPECT_EQ(true, tmech::almost_equal(
+                      tmech::num_diff_central<tmech::sequence<1, 2, 3, 4>>(inv, a),
+                      d_inv, 1e-8));
+
+  auto const cof = [](auto const &t) { return tmech::cof(t); };
+  auto const d_cof = symdiff::derivative<1>(tmech::cof(X), X)(data);
+  EXPECT_EQ(true, tmech::almost_equal(
+                      tmech::num_diff_central<tmech::sequence<1, 2, 3, 4>>(cof, a),
+                      d_cof, 1e-8));
+
+  auto const adj = [](auto const &t) { return tmech::adj(t); };
+  auto const d_adj = symdiff::derivative<1>(tmech::adj(X), X)(data);
+  EXPECT_EQ(true, tmech::almost_equal(
+                      tmech::num_diff_central<tmech::sequence<1, 2, 3, 4>>(adj, a),
+                      d_adj, 1e-8));
+}
+
 #endif // TST_GTEST_H

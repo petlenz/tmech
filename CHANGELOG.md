@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - `cof` and `adj` of a 1x1 tensor return 1 instead of `1/a`
   ([#53](https://github.com/petlenz/tmech/issues/53)).
+- `det`, `inv` and `invf` accept a 1x1 tensor (rank-2 and rank-4 inverse), so the
+  symbolic `det` and the derivatives of `cof`/`adj` compile in dimension 1
+  ([#56](https://github.com/petlenz/tmech/issues/56)).
 
 ## [1.3.0] - 2026-12-22
 
