@@ -115,18 +115,18 @@ private:
 
     template <typename Function, typename Direction, typename Result, typename T>
     static constexpr inline auto scalar_wrt_scalar(Function & __func, Direction const& __A, Result & __result, T const __eps)noexcept{
-        const T base{static_cast<T>(1.0)/(static_cast<T>(2.0)*__eps)};
+        const T inv_h{static_cast<T>(1.0)/__eps};
         auto sample = [&](int __k){ return __func(__A + static_cast<T>(__k)*__eps); };
-        __result = stencil::template combine<T>(sample, base);
+        __result = stencil::template combine<T>(sample, inv_h);
     }
 
     template <typename Function, typename Direction, typename Result, typename T>
     static constexpr inline auto tensor_wrt_scalar(Function & __func, Direction const& __A, Result & __result, T const __eps)noexcept{
         using output_type = decltype(__func(__A));
         using result_tensor = tensor<T, output_type::dimension(), output_type::rank()>;
-        const T base{static_cast<T>(1.0)/(static_cast<T>(2.0)*__eps)};
+        const T inv_h{static_cast<T>(1.0)/__eps};
         auto sample = [&](int __k){ return result_tensor(__func(__A + static_cast<T>(__k)*__eps)); };
-        __result = stencil::template combine<result_tensor>(sample, base);
+        __result = stencil::template combine<result_tensor>(sample, inv_h);
     }
 
     template <typename Function, typename Direction, typename Result, typename T>
@@ -134,22 +134,22 @@ private:
         using direction_loop = basis_pair_loop<Direction::dimension(), Direction::rank()/2ul>;
 
         const T eps_half{__eps/(sizeof... (SymDirection))};
-        // original 2-point scale for this kernel: 1 / (nSym * eps)
-        const T base{static_cast<T>(1.0)/((sizeof... (SymDirection))*__eps)};
+        const T inv_h{static_cast<T>(2.0)/((sizeof... (SymDirection))*__eps)};
 
         //dS/dC_{ij}
-        tensor<T, Direction::dimension(), Direction::rank()> D(__A);
+        const tensor<T, Direction::dimension(), Direction::rank()> base(__A);
+        tensor<T, Direction::dimension(), Direction::rank()> D(base);
         auto diff_kernal = [&](auto ...Numbers){
             auto tuple = std::make_tuple(Numbers...);
 
             auto sample = [&](int __k){
                 set_basis<SymDirection...>::add(D, tuple, static_cast<T>(__k)*eps_half);
                 const auto v{__func(D)};
-                set_basis<SymDirection...>::add(D, tuple, -static_cast<T>(__k)*eps_half);
+                D = base;
                 return v;
             };
 
-            set_basis<SymDirection...>::set(__result, tuple, stencil::template combine<T>(sample, base));
+            set_basis<SymDirection...>::set(__result, tuple, stencil::template combine<T>(sample, inv_h));
         };
         direction_loop::loop(diff_kernal);
     }
@@ -172,10 +172,10 @@ private:
           basis_pair_loop<Direction::dimension(), output_type::rank() / 2ul>;
 
       const T eps_half{__eps / (sizeof...(SymDirection))};
-      // original 2-point scale for this kernel: 1 / (2 * eps)
-      const T base{static_cast<T>(1.0) / (static_cast<T>(2.0) * __eps)};
+      const T inv_h{static_cast<T>(1.0) / __eps};
 
-      tensor<T, Direction::dimension(), Direction::rank()> D(__A);
+      const tensor<T, Direction::dimension(), Direction::rank()> base(__A);
+      tensor<T, Direction::dimension(), Direction::rank()> D(base);
 
       auto diff_kernal =
           [&](auto... ONumbers) {
@@ -184,10 +184,10 @@ private:
             auto sample = [&](int __k){
                 set_basis<SymDirection...>::add(D, tuple, static_cast<T>(__k)*eps_half);
                 func_result_tensor v{__func(D)};
-                set_basis<SymDirection...>::add(D, tuple, -static_cast<T>(__k)*eps_half);
+                D = base;
                 return v;
             };
-            const func_result_tensor Blk{stencil::template combine<func_result_tensor>(sample, base)};
+            const func_result_tensor Blk{stencil::template combine<func_result_tensor>(sample, inv_h)};
 
             auto diff_kernal = [&](auto ...INumbers){
                 const auto tuple = std::make_tuple(ONumbers..., INumbers...);

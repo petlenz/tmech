@@ -39,6 +39,9 @@ private:
 public:
     static constexpr std::size_t W = safe_simd_width();
     static constexpr std::size_t MAX_SMALL = 9;
+    // Rows are unrolled by a fold expression; an unbounded count overflows the MSVC parser.
+    // 81 covers 3D rank-4 and rank-6 contractions with a rank-2 tensor.
+    static constexpr std::size_t MAX_SMALL_GEMV_ROWS = 81;
 
     static constexpr bool is_small_gemm = (ColumnsRHS > 1)
                                         && (ColumnsRHS <= MAX_SMALL)
@@ -46,6 +49,7 @@ public:
                                         && (RowsLHS <= MAX_SMALL)
                                         && (W > 0);
     static constexpr bool is_small_gemv = (ColumnsRHS == 1)
+                                        && (RowsLHS <= MAX_SMALL_GEMV_ROWS)
                                         && (ColumnsLHS <= MAX_SMALL)
                                         && (W > 0);
 

@@ -211,6 +211,18 @@ constexpr inline auto convert_tensor_to_voigt(_Tensor && __tensor, _T * __ptr){
     }
 }
 
+template<typename _Tensor,
+         typename _T,
+         std::enable_if_t<is_tensor_type<typename std::decay<_Tensor>::type>::value> * = nullptr,
+         std::enable_if_t<std::is_fundamental_v<_T>> * = nullptr>
+constexpr inline auto convert_tensor_to_mandel(_Tensor && __tensor, _T * __ptr){
+    using TensorType = typename std::decay<_Tensor>::type;
+    static_assert (TensorType::rank() == 2 || TensorType::rank() == 4,
+                   "convert_tensor_to_mandel(): only rank-2 and rank-4 tensors are supported");
+    detail::evaluate::apply(__tensor);
+    mandel<TensorType::dimension()>::assign_tensor(__ptr, __tensor);
+}
+
 template<typename _Sequence, typename _Tensor, std::enable_if_t<is_tensor_type<typename std::decay<_Tensor>::type>::value> * = nullptr>
 constexpr inline auto basis_change(_Tensor && __tensor){
     using TensorType = typename std::decay<_Tensor>::type;
@@ -416,6 +428,24 @@ constexpr inline auto isotropic_tensor_function(_Tensor && __tensor){
     }else{
         return detail::isotropic_tensor_function<TensorType, _Function>(std::forward<_Tensor>(__tensor));
     }
+}
+
+template<typename _Function, typename _Tensor, std::enable_if_t<is_tensor_type<typename std::decay<_Tensor>::type>::value> * = nullptr>
+constexpr inline auto isotropic_tensor_function(_Tensor && __tensor, _Function const& __function){
+    using TensorType = typename std::decay<_Tensor>::type;
+    static_assert(TensorType::rank() == 2, "isotropic_tensor_function: only valid for second order tensors");
+    if constexpr (std::is_lvalue_reference_v<_Tensor>){
+        return detail::isotropic_tensor_function<TensorType const&, _Function>(std::forward<_Tensor>(__tensor), __function);
+    }else{
+        return detail::isotropic_tensor_function<TensorType, _Function>(std::forward<_Tensor>(__tensor), __function);
+    }
+}
+
+// Reuse a caller's eigenpairs without reconstructing A or running a solver.
+template<typename Value, std::size_t Dim, typename Function>
+inline auto isotropic_tensor_function(eigen_decomposition_result<Value, Dim> const& pairs,
+                                      Function const& function) {
+    return detail::isotropic_tensor_function<eigen_decomposition_result<Value, Dim>, Function>(pairs, function);
 }
 
 template<typename _Tensor, std::enable_if_t<is_tensor_type<typename std::decay<_Tensor>::type>::value> * = nullptr>

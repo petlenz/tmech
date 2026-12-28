@@ -1281,10 +1281,10 @@ template <typename T, std::size_t Dim> inline auto well_conditioned_defgrad() {
     const ValueType a{2};                                                      \
     for (std::size_t i{0}; i < Dim; ++i) {                                     \
       for (std::size_t j{0}; j < Dim; ++j) {                                   \
-        B(i, j) = (a * A(i, j) + a * A(j, i)) * static_cast<ValueType>(0.5);   \
+        B(i, j) = (a * A(i, j) - a * A(j, i)) * static_cast<ValueType>(0.5);   \
       }                                                                        \
     }                                                                          \
-    EXPECT_EQ(true, almost_equal_tensor_scaled(tmech::sym(a *A), B, test_rel_tol_v<ValueType>));           \
+    EXPECT_EQ(true, almost_equal_tensor_scaled(tmech::skew(a *A), B, test_rel_tol_v<ValueType>));           \
   }
 
 // deviatoric — deterministic input to avoid platform-specific randomness
@@ -1734,6 +1734,37 @@ template <typename T, std::size_t Dim> inline auto well_conditioned_defgrad() {
 //==========================================================================
 // Adaptor tests (all use fixed data — already stable)
 //==========================================================================
+// adaptor<full> = expression gives the tensor result (aliasing via tmech::eval, as for tensor)
+TEST(gtest, adaptorFullAssignmentMatchesTensor) {
+  tmech::tensor<double, 3, 2> a, b;
+  a.randn();
+  b.randn();
+  tmech::tensor<double, 3, 2> const I{tmech::eye<double, 3, 2>()};
+  tmech::tensor<double, 3, 4> const C{2.0 * tmech::otimes(I, I) + tmech::otimesu(I, I)};
+  double xa[9], xb[9], y[9];
+  tmech::adaptor<double, 3, 2, tmech::full<3>> va{xa}, vb{xb}, vy{y};
+  va = a;
+  vb = b;
+  auto const check = [&](auto const &expected) {
+    tmech::tensor<double, 3, 2> const got{vy};
+    EXPECT_EQ(true, tmech::almost_equal(got, tmech::tensor<double, 3, 2>{expected}, 1e-14));
+  };
+  vy = va + 2.0 * vb;
+  check(a + 2.0 * b);
+  vy = va * vb;
+  check(a * b);
+  vy = tmech::trans(va) * vb - va;
+  check(tmech::trans(a) * b - a);
+  vy = tmech::dcontract(C, va);
+  check(tmech::dcontract(C, a));
+  vy = va;
+  vy = tmech::eval(vy * vb); // the target is an operand
+  check(a * b);
+  vy = va;
+  vy = vy + vy;
+  check(2.0 * a);
+}
+
 
 TEST(gtest, adaptorVoigt2Dsecond) {
   double ptr[3]{1, 2, 3};
@@ -1792,6 +1823,179 @@ TEST(gtest, adaptorVoigt3Dfourth) {
       3311, 3312, 3313, 3312, 3322, 3323, 3313, 3323, 3333};
   EXPECT_EQ(true,
             almost_equal_tensor_scaled(a, b, std::numeric_limits<double>::epsilon()));
+}
+
+//==========================================================================
+// Mandel notation adaptor tag (isometric √2-weighted packing)
+//==========================================================================
+
+// Explicit packing: 2D {11, 22, √2·12}
+TEST(gtest, adaptorMandel2Dsecond) {
+  const double s = std::sqrt(2.0);
+  double ptr[3]{1, 2, s * 3};
+  tmech::adaptor<double, 2, 2, tmech::mandel<2>> a(ptr);
+  tmech::tensor<double, 2, 2> b{1, 3, 3, 2};
+  EXPECT_EQ(true, almost_equal_tensor_scaled(a, b, 1e-14));
+}
+
+// Explicit packing: 3D {11, 22, 33, √2·23, √2·13, √2·12} (Voigt ordering)
+TEST(gtest, adaptorMandel3Dsecond) {
+  const double s = std::sqrt(2.0);
+  double ptr[6]{1, 2, 3, s * 4, s * 5, s * 6};
+  tmech::adaptor<double, 3, 2, tmech::mandel<3>> a(ptr);
+  tmech::tensor<double, 3, 2> b{1, 6, 5, 6, 2, 4, 5, 4, 3};
+  EXPECT_EQ(true, almost_equal_tensor_scaled(a, b, 1e-14));
+}
+
+// Round-trip: assign a symmetric tensor, read it back unchanged (rank 2 & 4,
+// 2D & 3D).
+TEST(gtest, adaptorMandelRoundtrip) {
+  // rank-2, 3D
+  tmech::tensor<double, 3, 2> A{1.1, 0.6, 0.5, 0.6, 2.2, 0.4,
+                                0.5, 0.4, 3.3};
+  double m2[6];
+  tmech::adaptor<double, 3, 2, tmech::mandel<3>> a2(m2);
+  a2 = A;
+  tmech::tensor<double, 3, 2> A_back;
+  A_back = a2;
+  EXPECT_EQ(true, almost_equal_tensor_scaled(A, A_back, 1e-14));
+
+  // rank-2, 2D
+  tmech::tensor<double, 2, 2> A2d{1.5, 0.9, 0.9, 2.5};
+  double m2d[3];
+  tmech::adaptor<double, 2, 2, tmech::mandel<2>> a2d(m2d);
+  a2d = A2d;
+  tmech::tensor<double, 2, 2> A2d_back;
+  A2d_back = a2d;
+  EXPECT_EQ(true, almost_equal_tensor_scaled(A2d, A2d_back, 1e-14));
+
+  // rank-4, 3D: minor+major symmetric isotropic elasticity tensor
+  const auto d = [](std::size_t i, std::size_t j) { return i == j ? 1.0 : 0.0; };
+  const double lam = 1.3, mu = 0.7;
+  tmech::tensor<double, 3, 4> D;
+  for (std::size_t i = 0; i < 3; ++i)
+    for (std::size_t j = 0; j < 3; ++j)
+      for (std::size_t k = 0; k < 3; ++k)
+        for (std::size_t l = 0; l < 3; ++l)
+          D(i, j, k, l) =
+              lam * d(i, j) * d(k, l) + mu * (d(i, k) * d(j, l) + d(i, l) * d(j, k));
+  double m4[36];
+  tmech::adaptor<double, 3, 4, tmech::mandel<3>> a4(m4);
+  a4 = D;
+  tmech::tensor<double, 3, 4> D_back;
+  D_back = a4;
+  EXPECT_EQ(true, almost_equal_tensor_scaled(D, D_back, 1e-14));
+}
+
+// Isometry: A:B == mandel(A)·mandel(B). This is the property Voigt fails.
+TEST(gtest, adaptorMandelIsometry) {
+  tmech::tensor<double, 3, 2> A{1.1, 0.6, 0.5, 0.6, 2.2, 0.4, 0.5, 0.4, 3.3};
+  tmech::tensor<double, 3, 2> B{2.0, -0.3, 1.2, -0.3, -1.0, -0.8,
+                                1.2, -0.8, 0.7};
+  double mA[6], mB[6];
+  tmech::adaptor<double, 3, 2, tmech::mandel<3>> aA(mA);
+  tmech::adaptor<double, 3, 2, tmech::mandel<3>> aB(mB);
+  aA = A;
+  aB = B;
+  double dot = 0.0;
+  for (int i = 0; i < 6; ++i) dot += mA[i] * mB[i];
+  double AB = 0.0;
+  for (std::size_t i = 0; i < 3; ++i)
+    for (std::size_t j = 0; j < 3; ++j) AB += A(i, j) * B(i, j);
+  EXPECT_NEAR(dot, AB, 1e-13);
+}
+
+// Rank-4 operator equivalence: mandel(𝔻:X) == mandel4(𝔻)·mandel2(X).
+TEST(gtest, adaptorMandelRank4Operator) {
+  const auto d = [](std::size_t i, std::size_t j) { return i == j ? 1.0 : 0.0; };
+  const double lam = 1.3, mu = 0.7;
+  tmech::tensor<double, 3, 4> D;
+  for (std::size_t i = 0; i < 3; ++i)
+    for (std::size_t j = 0; j < 3; ++j)
+      for (std::size_t k = 0; k < 3; ++k)
+        for (std::size_t l = 0; l < 3; ++l)
+          D(i, j, k, l) =
+              lam * d(i, j) * d(k, l) + mu * (d(i, k) * d(j, l) + d(i, l) * d(j, k));
+  tmech::tensor<double, 3, 2> X{1.1, 0.6, 0.5, 0.6, 2.2, 0.4, 0.5, 0.4, 3.3};
+
+  tmech::tensor<double, 3, 2> DX = tmech::dcontract(D, X);
+
+  double m4[36], mX[6];
+  tmech::adaptor<double, 3, 4, tmech::mandel<3>> a4(m4);
+  tmech::adaptor<double, 3, 2, tmech::mandel<3>> aX(mX);
+  a4 = D;
+  aX = X;
+  double y[6];
+  for (int a = 0; a < 6; ++a) {
+    double s = 0.0;
+    for (int b = 0; b < 6; ++b) s += m4[a * 6 + b] * mX[b];
+    y[a] = s;
+  }
+  tmech::adaptor<double, 3, 2, tmech::mandel<3>> aY(y);
+  tmech::tensor<double, 3, 2> Yt;
+  Yt = aY;
+  EXPECT_EQ(true, almost_equal_tensor_scaled(DX, Yt, 1e-13));
+}
+
+// Solve equivalence: the Mandel-space dense LU solution of M·x = r unpacks to
+// the tensor solution of 𝔻:X = R. This is the whole point of the √2 scaling.
+TEST(gtest, adaptorMandelSolveEquivalence) {
+  const auto d = [](std::size_t i, std::size_t j) { return i == j ? 1.0 : 0.0; };
+  const double lam = 1.3, mu = 0.7;
+  tmech::tensor<double, 3, 4> D;
+  for (std::size_t i = 0; i < 3; ++i)
+    for (std::size_t j = 0; j < 3; ++j)
+      for (std::size_t k = 0; k < 3; ++k)
+        for (std::size_t l = 0; l < 3; ++l)
+          D(i, j, k, l) =
+              lam * d(i, j) * d(k, l) + mu * (d(i, k) * d(j, l) + d(i, l) * d(j, k));
+  tmech::tensor<double, 3, 2> X{1.1, 0.6, 0.5, 0.6, 2.2, 0.4, 0.5, 0.4, 3.3};
+  tmech::tensor<double, 3, 2> R = tmech::dcontract(D, X);  // solve D:Z = R -> Z == X
+
+  double M[6][6], r[6];
+  {
+    double m4[36], mR[6];
+    tmech::adaptor<double, 3, 4, tmech::mandel<3>> a4(m4);
+    tmech::adaptor<double, 3, 2, tmech::mandel<3>> aR(mR);
+    a4 = D;
+    aR = R;
+    for (int a = 0; a < 6; ++a) {
+      for (int b = 0; b < 6; ++b) M[a][b] = m4[a * 6 + b];
+      r[a] = mR[a];
+    }
+  }
+  // partial-pivoted Gaussian elimination on the packed 6x6 system
+  for (int c = 0; c < 6; ++c) {
+    int piv = c;
+    for (int rr = c + 1; rr < 6; ++rr)
+      if (std::abs(M[rr][c]) > std::abs(M[piv][c])) piv = rr;
+    for (int cc = 0; cc < 6; ++cc) std::swap(M[c][cc], M[piv][cc]);
+    std::swap(r[c], r[piv]);
+    for (int rr = 0; rr < 6; ++rr) {
+      if (rr == c) continue;
+      const double f = M[rr][c] / M[c][c];
+      for (int cc = c; cc < 6; ++cc) M[rr][cc] -= f * M[c][cc];
+      r[rr] -= f * r[c];
+    }
+  }
+  double z[6];
+  for (int a = 0; a < 6; ++a) z[a] = r[a] / M[a][a];
+  tmech::adaptor<double, 3, 2, tmech::mandel<3>> aZ(z);
+  tmech::tensor<double, 3, 2> Z;
+  Z = aZ;
+  EXPECT_EQ(true, almost_equal_tensor_scaled(Z, X, 1e-12));
+}
+
+// Free-function packer agrees with the adaptor path.
+TEST(gtest, convertTensorToMandel) {
+  tmech::tensor<double, 3, 2> A{1.1, 0.6, 0.5, 0.6, 2.2, 0.4, 0.5, 0.4, 3.3};
+  double m_free[6], m_adap[6];
+  tmech::convert_tensor_to_mandel(A, m_free);
+  tmech::adaptor<double, 3, 2, tmech::mandel<3>> a(m_adap);
+  a = A;
+  double err = 0.0;
+  for (int i = 0; i < 6; ++i) err += std::abs(m_free[i] - m_adap[i]);
+  EXPECT_NEAR(err, 0.0, 1e-14);
 }
 
 TEST(gtest, adaptorFull2Dfirst) {
@@ -2024,52 +2228,72 @@ TEST(gtest, numdiff_tensor_inv_2) {
 }
 
 //==========================================================================
-// num_diff_central stencil size (#27): higher-order central differences
+// num_diff_central stencil size: higher-order central differences
 //==========================================================================
 
-// A high-degree scalar function exposes truncation order at a fixed step.
-// f(x)=x^6, f'(x)=6x^5. With a deliberately large h the 5-/7-point stencils
-// must be far more accurate than the default 2-point one.
-TEST(gtest, numdiffStencilScalarAccuracy) {
-  auto f = [](double x) { return std::pow(x, 6); };
-  const double x0 = 1.3;
-  const double exact = 6.0 * std::pow(x0, 5);
-  const double h = 1e-2;
-  const double e2 = std::abs(tmech::num_diff_central<void, 2>(f, x0, h) - exact);
-  const double e5 = std::abs(tmech::num_diff_central<void, 5>(f, x0, h) - exact);
-  const double e7 = std::abs(tmech::num_diff_central<void, 7>(f, x0, h) - exact);
-  EXPECT_LT(e5, e2 * 1e-3);   // O(h^4) vs O(h^2)
-  EXPECT_LT(e7, e5 * 1e-3);   // O(h^6) vs O(h^4)
+TEST(gtest, numdiffStencilWeights) {
+  constexpr auto w1 = tmech::detail::numdiff_stencil<2>::weights();
+  constexpr auto w2 = tmech::detail::numdiff_stencil<5>::weights();
+  constexpr auto w3 = tmech::detail::numdiff_stencil<7>::weights();
+  EXPECT_EQ(w1[0], 0.5);
+  EXPECT_DOUBLE_EQ(w2[0], 2.0 / 3.0);
+  EXPECT_DOUBLE_EQ(w2[1], -1.0 / 12.0);
+  EXPECT_DOUBLE_EQ(w3[0], 3.0 / 4.0);
+  EXPECT_DOUBLE_EQ(w3[1], -3.0 / 20.0);
+  EXPECT_DOUBLE_EQ(w3[2], 1.0 / 60.0);
 }
 
-// Convergence order: halving h reduces the 2-point error ~4x (O(h^2)) and the
-// 5-point error ~16x (O(h^4)).
+// Halving h divides the error by 2^(2k): 4, 16 and 64.
 TEST(gtest, numdiffStencilConvergenceOrder) {
-  auto f = [](double x) { return std::pow(x, 6); };
-  const double x0 = 1.3;
-  const double exact = 6.0 * std::pow(x0, 5);
-  const double h = 1e-2;
-  const double e2_h = std::abs(tmech::num_diff_central<void, 2>(f, x0, h) - exact);
-  const double e2_h2 = std::abs(tmech::num_diff_central<void, 2>(f, x0, h / 2) - exact);
-  const double e5_h = std::abs(tmech::num_diff_central<void, 5>(f, x0, h) - exact);
-  const double e5_h2 = std::abs(tmech::num_diff_central<void, 5>(f, x0, h / 2) - exact);
-  EXPECT_NEAR(e2_h / e2_h2, 4.0, 0.2);
-  EXPECT_NEAR(e5_h / e5_h2, 16.0, 1.0);
+  auto f = [](double x) { return std::exp(x) * std::sin(2 * x); };
+  const double x0 = 0.7;
+  const double exact = std::exp(x0) * (std::sin(2 * x0) + 2 * std::cos(2 * x0));
+  const double h = 0.1;
+  const auto err = [&](double d) { return std::abs(d - exact); };
+  EXPECT_NEAR(err(tmech::num_diff_central<void, 2>(f, x0, h)) /
+                  err(tmech::num_diff_central<void, 2>(f, x0, h / 2)),
+              4.0, 0.2);
+  EXPECT_NEAR(err(tmech::num_diff_central<void, 5>(f, x0, h)) /
+                  err(tmech::num_diff_central<void, 5>(f, x0, h / 2)),
+              16.0, 0.8);
+  EXPECT_NEAR(err(tmech::num_diff_central<void, 7>(f, x0, h)) /
+                  err(tmech::num_diff_central<void, 7>(f, x0, h / 2)),
+              64.0, 3.0);
 }
 
-// The defaulted _Points parameter must reproduce the classic 2-point result
-// exactly (full backward compatibility).
+// The higher-order default steps have to pay off without the caller passing h.
+TEST(gtest, numdiffStencilDefaultStep) {
+  auto f = [](double x) { return std::exp(x) * std::sin(2 * x); };
+  const double x0 = 0.7;
+  const double exact = std::exp(x0) * (std::sin(2 * x0) + 2 * std::cos(2 * x0));
+  EXPECT_NEAR((tmech::num_diff_central<void, 5>(f, x0)), exact, 2e-11);
+  EXPECT_NEAR((tmech::num_diff_central<void, 7>(f, x0)), exact, 2e-12);
+}
+
+// The default is the two-point rule with h = 1e-7, bit for bit.
 TEST(gtest, numdiffStencilDefaultIsTwoPoint) {
+  auto f = [](double x) { return x * x * x; };
+  const double h = 1e-7;
+  const double x0 = 1.3;
+  EXPECT_EQ(tmech::num_diff_central(f, x0),
+            (f(x0 + h) - f(x0 - h)) * (1.0 / (2 * h)));
+
   auto A = test_helpers::well_conditioned_nonsym_rank2<double, 3>();
-  auto func = [](auto const &tensor) { return tmech::det(tensor); };
-  auto d_default = tmech::num_diff_central(func, A);
-  auto d_two = tmech::num_diff_central<void, 2>(func, A);
-  EXPECT_EQ(true, almost_equal_tensor_scaled(d_default, d_two, 0.0, 1e-15));
+  auto g = [](auto const &t) { return t(0, 0) * t(1, 1) * t(2, 2); };
+  auto dg = tmech::num_diff_central(g, A);
+  for (std::size_t i = 0; i < 3; ++i) {
+    for (std::size_t j = 0; j < 3; ++j) {
+      auto Ap = A;
+      auto Am = A;
+      Ap(i, j) += h;
+      Am(i, j) -= h;
+      EXPECT_EQ(dg(i, j), (g(Ap) - g(Am)) * (1.0 / (2 * h)));
+    }
+  }
 }
 
 // tensor-wrt-scalar with a cubic coefficient: g(s)=s^3*A, dg/ds=3s^2*A. The
-// 5-point stencil is exact for a cubic, so it hits machine precision where the
-// 2-point stencil carries O(h^2) truncation.
+// 5-point stencil is exact for a cubic, the 2-point one is not.
 TEST(gtest, numdiffStencilTensorWrtScalar) {
   auto A = test_helpers::well_conditioned_nonsym_rank2<double, 3>();
   const double s0 = 1.1;
@@ -2082,20 +2306,44 @@ TEST(gtest, numdiffStencilTensorWrtScalar) {
   EXPECT_LT(tmech::norm(d5 - exact), tmech::norm(d2 - exact) * 1e-6);
 }
 
-// Higher-order stencils agree with the analytic derivative for a tensor-valued
-// map (here d/dF of det(F) = cof(F)).
-TEST(gtest, numdiffStencilTensorDet) {
+// 1/det(A) is not polynomial in any entry: d/dA = -cof(A)/det(A)^2.
+TEST(gtest, numdiffStencilTensorInverseDet) {
   auto A = test_helpers::well_conditioned_nonsym_rank2<double, 3>();
-  auto func = [](auto const &tensor) { return tmech::det(tensor); };
-  auto dA = tmech::cof(A);
-  EXPECT_EQ(true, almost_equal_tensor_scaled(
-                      dA, tmech::num_diff_central<void, 5>(func, A), 5e-6));
-  EXPECT_EQ(true, almost_equal_tensor_scaled(
-                      dA, tmech::num_diff_central<void, 7>(func, A), 5e-6));
+  auto func = [](auto const &t) { return 1.0 / tmech::det(t); };
+  const double J = tmech::det(A);
+  tmech::tensor<double, 3, 2> exact = (-1.0 / (J * J)) * tmech::cof(A);
+  EXPECT_TENSOR_NEAR(exact, (tmech::num_diff_central<void, 5>(func, A)), 1e-11,
+                     1e-11);
+  EXPECT_TENSOR_NEAR(exact, (tmech::num_diff_central<void, 7>(func, A)), 1e-11,
+                     1e-11);
 }
 
-// The symmetric variant gained the same _Points parameter. All stencil sizes
-// must match the analytic (symdiff) derivative for a symmetric input.
+// d inv(A)_ij / dA_kl = -inv_ik inv_lj, also with the result indices permuted.
+TEST(gtest, numdiffStencilTensorWrtTensorPermutation) {
+  auto A = test_helpers::well_conditioned_nonsym_rank2<double, 3>();
+  auto func = [](auto const &t) { return tmech::inv(t); };
+  const tmech::tensor<double, 3, 2> Ai = tmech::inv(A);
+  tmech::tensor<double, 3, 4> ijkl, ikjl;
+  for (std::size_t i = 0; i < 3; ++i)
+    for (std::size_t j = 0; j < 3; ++j)
+      for (std::size_t k = 0; k < 3; ++k)
+        for (std::size_t l = 0; l < 3; ++l) {
+          ijkl(i, j, k, l) = -Ai(i, k) * Ai(l, j);
+          ikjl(i, k, j, l) = ijkl(i, j, k, l);
+        }
+  using Natural = tmech::sequence<1, 2, 3, 4>;
+  using Swapped = tmech::sequence<1, 3, 2, 4>;
+  EXPECT_TENSOR_NEAR(ijkl, (tmech::num_diff_central<Natural, 5>(func, A)),
+                     1e-11, 1e-11);
+  EXPECT_TENSOR_NEAR(ijkl, (tmech::num_diff_central<Natural, 7>(func, A)),
+                     1e-11, 1e-11);
+  EXPECT_TENSOR_NEAR(ikjl, (tmech::num_diff_central<Swapped, 5>(func, A)),
+                     1e-11, 1e-11);
+  EXPECT_TENSOR_NEAR(ikjl, (tmech::num_diff_central<Swapped, 7>(func, A)),
+                     1e-11, 1e-11);
+}
+
+// All stencil sizes of the symmetric variant match the analytic derivative.
 TEST(gtest, numdiffStencilSymMatchesAnalytic) {
   using Sym2x2 = std::tuple<tmech::sequence<1, 2>, tmech::sequence<2, 1>>;
   using Sym4x4 =
@@ -2107,15 +2355,33 @@ TEST(gtest, numdiffStencilSymMatchesAnalytic) {
   auto df = symdiff::derivative<1>(tmech::log(x), x);
   auto ana = df(std::make_tuple(a));
   auto lamb = [](auto const &t) { return tmech::log(t); };
-  EXPECT_EQ(true, almost_equal_tensor_scaled(
-                      (tmech::num_diff_sym_central<Sym2x2, Sym4x4, 2>(lamb, a, 5e-6)),
-                      ana, 5e-6));
-  EXPECT_EQ(true, almost_equal_tensor_scaled(
-                      (tmech::num_diff_sym_central<Sym2x2, Sym4x4, 5>(lamb, a, 5e-6)),
-                      ana, 5e-6));
-  EXPECT_EQ(true, almost_equal_tensor_scaled(
-                      (tmech::num_diff_sym_central<Sym2x2, Sym4x4, 7>(lamb, a, 5e-6)),
-                      ana, 5e-6));
+  EXPECT_TENSOR_NEAR(
+      (tmech::num_diff_sym_central<Sym2x2, Sym4x4, 2>(lamb, a)), ana, 5e-6,
+      5e-6);
+  EXPECT_TENSOR_NEAR(
+      (tmech::num_diff_sym_central<Sym2x2, Sym4x4, 5>(lamb, a)), ana, 1e-10,
+      1e-10);
+  EXPECT_TENSOR_NEAR(
+      (tmech::num_diff_sym_central<Sym2x2, Sym4x4, 7>(lamb, a)), ana, 1e-10,
+      1e-10);
+}
+
+// Each sample differs from the argument only in the perturbed symmetric pair:
+// no drift is carried over from earlier samples.
+TEST(gtest, numdiffStencilSymRestoresBasePoint) {
+  using Sym2x2 = std::tuple<tmech::sequence<1, 2>, tmech::sequence<2, 1>>;
+  tmech::tensor<double, 3, 2> a{2.0306, 0.162,  2.0208, 0.162, 1.245,
+                                0.1,    2.0208, 0.1,    2.561};
+  std::size_t max_changed = 0;
+  auto func = [&](auto const &t) {
+    std::size_t changed = 0;
+    for (std::size_t i = 0; i < 9; ++i)
+      changed += t.raw_data()[i] != a.raw_data()[i];
+    max_changed = std::max(max_changed, changed);
+    return tmech::trace(t);
+  };
+  tmech::num_diff_sym_central<Sym2x2, std::tuple<>, 7>(func, a);
+  EXPECT_EQ(max_changed, 2u);
 }
 
 //==========================================================================
@@ -2883,6 +3149,285 @@ TEST(gtest, eigen_decomposition_reconstructs_symmetric_3x3) {
   EXPECT_TRUE(ascending || descending);
 }
 
+// --- near-repeated eigenvalues: the analytic 3x3 path lost accuracy there (issue #37) ---
+namespace near_repeated {
+inline tmech::tensor<double, 3, 2> stretch_plus(double a, double c, std::size_t k, std::size_t l, double h) {
+  tmech::tensor<double, 3, 2> F;
+  F(0, 0) = a;
+  F(1, 1) = a;
+  F(2, 2) = c;
+  F(k, l) += h;
+  return F;
+}
+// every F whose F F^T has two eigenvalues split by 1e-14 ... 1e-9
+inline std::vector<tmech::tensor<double, 3, 2>> cases() {
+  std::vector<tmech::tensor<double, 3, 2>> out;
+  for (double h : {1e-7, 1e-6, 1e-5})
+    for (std::size_t k = 0; k < 3; ++k)
+      for (std::size_t l = 0; l < 3; ++l) {
+        out.push_back(stretch_plus(1.15, 1.0, k, l, h));
+        out.push_back(stretch_plus(1.24, 1.0, k, l, h));
+        out.push_back(stretch_plus(1.18, 0.9516, k, l, h));
+      }
+  out.push_back(stretch_plus(1.2, 1.2, 0, 0, 0.0)); // all three equal
+  out.push_back(stretch_plus(1.15, 1.0, 0, 0, 0.0)); // exactly a pair
+  return out;
+}
+inline tmech::tensor<double, 3, 2> fd_log_V(tmech::tensor<double, 3, 2> const &F, std::size_t k, std::size_t l, double h) {
+  tmech::tensor<double, 3, 2> Fp{F}, Fm{F};
+  Fp(k, l) += h;
+  Fm(k, l) -= h;
+  tmech::tensor<double, 3, 2> const lp{tmech::log(tmech::tensor<double, 3, 2>{tmech::polar_decomposition(Fp).V()})};
+  tmech::tensor<double, 3, 2> const lm{tmech::log(tmech::tensor<double, 3, 2>{tmech::polar_decomposition(Fm).V()})};
+  return tmech::tensor<double, 3, 2>{(lp - lm) / (2 * h)};
+}
+} // namespace near_repeated
+
+TEST(gtest, eigen_decomposition_near_repeated_eigenpairs_are_accurate) {
+  for (auto const &F : near_repeated::cases()) {
+    for (auto const &A : {tmech::tensor<double, 3, 2>{tmech::trans(F) * F}, tmech::tensor<double, 3, 2>{F * tmech::trans(F)}}) {
+      auto eig = tmech::eigen_decomposition(A);
+      const auto [lam, v] = eig.decompose();
+      tmech::tensor<double, 3, 2> sum;
+      for (std::size_t i = 0; i < 3; ++i) {
+        EXPECT_LT(tmech::norm(tmech::tensor<double, 3, 1>{A * v[i] - lam[i] * v[i]}), 1e-13 * tmech::norm(A));
+        sum += tmech::otimes(v[i], v[i]);
+      }
+      EXPECT_LT(tmech::norm(tmech::tensor<double, 3, 2>{sum - tmech::eye<double, 3, 2>()}), 1e-14);
+      // the eigenbases are projectors that sum to the identity, whatever the split
+      auto eig2 = tmech::eigen_decomposition(A);
+      eig2.decompose_eigenbasis();
+      const auto basis = eig2.eigenbasis();
+      tmech::tensor<double, 3, 2> basis_sum;
+      for (auto i : eig2.non_repeated_eigenvalues_index()) {
+        EXPECT_LT(tmech::norm(tmech::tensor<double, 3, 2>{basis[i] * basis[i] - basis[i]}), 1e-13);
+        basis_sum += basis[i];
+      }
+      EXPECT_LT(tmech::norm(tmech::tensor<double, 3, 2>{basis_sum - tmech::eye<double, 3, 2>()}), 1e-13);
+    }
+  }
+}
+
+TEST(gtest, isotropic_tensor_functions_near_repeated_eigenvalues) {
+  for (auto const &F : near_repeated::cases()) {
+    tmech::tensor<double, 3, 2> const b{F * tmech::trans(F)};
+    tmech::tensor<double, 3, 2> const s{tmech::sqrt(b)};
+    EXPECT_LT(tmech::norm(tmech::tensor<double, 3, 2>{s * s - b}), 1e-13 * tmech::norm(b));
+    EXPECT_LT(tmech::norm(tmech::tensor<double, 3, 2>{s - tmech::trans(s)}), 1e-14);
+    tmech::tensor<double, 3, 2> const l{tmech::log(b)};
+    EXPECT_LT(tmech::norm(tmech::tensor<double, 3, 2>{tmech::tensor<double, 3, 2>{tmech::exp_sym(l)} - b}), 1e-12 * tmech::norm(b));
+  }
+}
+
+TEST(gtest, polar_decomposition_near_repeated_stretches) {
+  for (auto const &F : near_repeated::cases()) {
+    auto pol = tmech::polar_decomposition(F);
+    tmech::tensor<double, 3, 2> const V{pol.V()}, R{pol.R()}, U{pol.U()};
+    EXPECT_LT(tmech::norm(tmech::tensor<double, 3, 2>{V - tmech::trans(V)}), 1e-13);
+    EXPECT_LT(tmech::norm(tmech::tensor<double, 3, 2>{V * V - F * tmech::trans(F)}), 1e-13 * tmech::norm(F));
+    EXPECT_LT(tmech::norm(tmech::tensor<double, 3, 2>{R * U - F}), 1e-13 * tmech::norm(F));
+    EXPECT_LT(tmech::norm(tmech::tensor<double, 3, 2>{tmech::trans(R) * R - tmech::eye<double, 3, 2>()}), 1e-13);
+  }
+}
+
+// the symptom of issue #37: a central difference of ln V with h = 1e-7 across exactly repeated stretches
+TEST(gtest, log_strain_finite_difference_is_stable_at_repeated_stretches) {
+  for (auto const &[a, c] : {std::pair{1.15, 1.0}, std::pair{1.24, 1.0}, std::pair{1.18, 0.9516}}) {
+    auto const F = near_repeated::stretch_plus(a, c, 0, 0, 0.0);
+    auto pol = tmech::polar_decomposition(F);
+    tmech::tensor<double, 3, 2> const V{pol.V()};
+    auto lg = tmech::log(V);
+    tmech::tensor<double, 3, 2> const value{lg};
+    tmech::tensor<double, 3, 4> const chain{tmech::dcontract(tmech::tensor<double, 3, 4>{lg.derivative()}, tmech::tensor<double, 3, 4>{pol.V().derivative()})};
+    for (double h : {1e-6, 1e-7, 1e-8}) {
+      tmech::tensor<double, 3, 4> fd;
+      for (std::size_t k = 0; k < 3; ++k)
+        for (std::size_t l = 0; l < 3; ++l) {
+          auto const d = near_repeated::fd_log_V(F, k, l, h);
+          for (std::size_t i = 0; i < 3; ++i)
+            for (std::size_t j = 0; j < 3; ++j)
+              fd(i, j, k, l) = d(i, j);
+        }
+      EXPECT_LT(tmech::norm(tmech::tensor<double, 3, 4>{chain - fd}) / tmech::norm(chain), 1e-6) << "a = " << a << " h = " << h;
+    }
+  }
+}
+
+// --- issue #37 follow-up: any scale, any sign, rotated frames, both dimensions, repeat calls ---
+namespace near_repeated {
+inline tmech::tensor<double, 3, 2> rotation() {
+  double const s14{std::sqrt(14.0)};
+  tmech::tensor<double, 3, 1> const n{1.0 / s14, 2.0 / s14, 3.0 / s14};
+  double const c{std::cos(0.7)}, s{std::sin(0.7)};
+  tmech::tensor<double, 3, 2> K;
+  K(0, 1) = -n(2); K(0, 2) = n(1); K(1, 0) = n(2); K(1, 2) = -n(0); K(2, 0) = -n(1); K(2, 1) = n(0);
+  return tmech::tensor<double, 3, 2>{c * tmech::eye<double, 3, 2>() + s * K + (1 - c) * tmech::otimes(n, n)};
+}
+inline tmech::tensor<double, 3, 2> rotated_diag(double l0, double l1, double l2) {
+  auto const R = rotation();
+  tmech::tensor<double, 3, 2> D;
+  D(0, 0) = l0; D(1, 1) = l1; D(2, 2) = l2;
+  return tmech::tensor<double, 3, 2>{R * D * tmech::trans(R)};
+}
+} // namespace near_repeated
+
+TEST(gtest, eigen_decomposition_rotated_near_repeated_any_scale_and_sign) {
+  for (double delta : {1e-6, 1e-8, 1e-10, 1e-12, 1e-14, 0.0}) {
+    for (double scale : {1.0, -1.0, 1e-10, 1e10}) {
+      tmech::tensor<double, 3, 2> const A{scale * near_repeated::rotated_diag(1.0, 1.0 + delta, 2.0)};
+      auto eig = tmech::eigen_decomposition(A);
+      const auto [lam, v] = eig.decompose();
+      tmech::tensor<double, 3, 2> sum;
+      for (std::size_t i = 0; i < 3; ++i) {
+        EXPECT_LT(tmech::norm(tmech::tensor<double, 3, 1>{A * v[i] - lam[i] * v[i]}), 1e-14 * tmech::norm(A)) << delta << " " << scale;
+        EXPECT_NEAR(tmech::norm(v[i]), 1.0, 1e-14);
+        sum += tmech::otimes(v[i], v[i]);
+      }
+      EXPECT_LT(tmech::norm(tmech::tensor<double, 3, 2>{sum - tmech::eye<double, 3, 2>()}), 1e-14);
+      std::array<double, 3> expected{scale, scale * (1.0 + delta), 2.0 * scale};
+      std::sort(expected.begin(), expected.end());
+      std::array<double, 3> got{lam[0], lam[1], lam[2]};
+      std::sort(got.begin(), got.end());
+      for (std::size_t i = 0; i < 3; ++i)
+        EXPECT_NEAR(got[i], expected[i], 1e-14 * std::fabs(scale)) << delta << " " << scale;
+    }
+  }
+}
+
+TEST(gtest, eigen_decomposition_decompose_is_idempotent) {
+  tmech::tensor<double, 3, 2> A3;
+  A3(0, 0) = 3; A3(1, 1) = 1; A3(2, 2) = 2;
+  auto eig3 = tmech::eigen_decomposition(A3);
+  const auto [l1, v1] = eig3.decompose();
+  std::array<double, 3> const first{l1[0], l1[1], l1[2]};
+  const auto [l2, v2] = eig3.decompose();
+  for (std::size_t i = 0; i < 3; ++i) {
+    EXPECT_DOUBLE_EQ(l2[i], first[i]);
+    EXPECT_NEAR(tmech::norm(v2[i]), 1.0, 1e-15);
+    EXPECT_LT(tmech::norm(tmech::tensor<double, 3, 1>{A3 * v2[i] - l2[i] * v2[i]}), 1e-15);
+  }
+  tmech::tensor<double, 2, 2> A2;
+  A2(0, 0) = 2; A2(1, 1) = 1;
+  auto eig2 = tmech::eigen_decomposition(A2);
+  eig2.decompose();
+  const auto [m, w] = eig2.decompose();
+  EXPECT_DOUBLE_EQ(m[0], 1.0);
+  EXPECT_DOUBLE_EQ(m[1], 2.0);
+  EXPECT_NEAR(tmech::norm(w[0]), 1.0, 1e-15);
+  EXPECT_NEAR(tmech::norm(w[1]), 1.0, 1e-15);
+  tmech::tensor<double, 3, 2> const Z;
+  auto eigz = tmech::eigen_decomposition(Z);
+  eigz.decompose();
+  const auto [lz, vz] = eigz.decompose();
+  for (std::size_t i = 0; i < 3; ++i) {
+    EXPECT_DOUBLE_EQ(lz[i], 0.0);
+    EXPECT_NEAR(tmech::norm(vz[i]), 1.0, 1e-15);
+  }
+}
+
+// log(sA) = log(s) I + log(A), so d log(sA)/d(sA) = (1/s) d log(A)/dA at every scale
+TEST(gtest, isotropic_tensor_function_derivative_is_scale_invariant) {
+  tmech::tensor<double, 3, 2> const A{1e-8 * near_repeated::rotated_diag(1.0, 2.0, 3.0)};
+  tmech::tensor<double, 3, 2> const B{1e8 * A};
+  tmech::tensor<double, 3, 4> const dA{tmech::log(A).derivative()};
+  tmech::tensor<double, 3, 4> const dB{tmech::log(B).derivative()};
+  EXPECT_LT(tmech::norm(tmech::tensor<double, 3, 4>{dA - 1e8 * dB}) / tmech::norm(dA), 1e-12);
+}
+
+// a wide spectrum must not merge its close pair: the divided difference (ln 2 - ln 1)/(2 - 1) is exact
+TEST(gtest, isotropic_tensor_function_derivative_wide_spectrum) {
+  tmech::tensor<double, 3, 2> A;
+  A(0, 0) = 1; A(1, 1) = 2; A(2, 2) = 1e8;
+  tmech::tensor<double, 3, 4> const D{tmech::log(A).derivative()};
+  EXPECT_NEAR(D(0, 0, 0, 0), 1.0, 1e-14);
+  EXPECT_NEAR(D(1, 1, 1, 1), 0.5, 1e-14);
+  EXPECT_NEAR(D(2, 2, 2, 2), 1e-8, 1e-22);
+  EXPECT_NEAR(D(0, 1, 0, 1), 0.5 * std::log(2.0), 1e-14);
+}
+
+// exp near zero: f(lambda_i) - f(lambda_j) cancels although the eigenvalues are well separated
+TEST(gtest, isotropic_tensor_function_derivative_exp_near_zero) {
+  tmech::tensor<double, 3, 2> const A{1e-9 * near_repeated::rotated_diag(1.0, 2.0, 3.0)};
+  tmech::tensor<double, 3, 2> const H{tmech::sym(near_repeated::rotated_diag(0.3, -1.1, 0.7))};
+  tmech::tensor<double, 3, 4> const D{tmech::exp(A).derivative()};
+  tmech::tensor<double, 3, 2> const expected{H + 0.5 * (A * H + H * A)};
+  EXPECT_LT(tmech::norm(tmech::tensor<double, 3, 2>{tmech::dcontract(D, H) - expected}) / tmech::norm(H), 1e-12);
+}
+
+// second derivative at near-repeated eigenvalues against a central difference of the
+// first: second divided differences of close eigenvalues must not cancel
+TEST(gtest, isotropic_tensor_function_second_derivative_near_repeated) {
+  tmech::tensor<double, 3, 2> H;
+  H(0, 0) = 0.3; H(1, 1) = -1.1; H(2, 2) = 0.7;
+  H(0, 1) = H(1, 0) = 0.5; H(0, 2) = H(2, 0) = -0.2; H(1, 2) = H(2, 1) = 0.4;
+  double const h{1e-5};
+  for (double base : {1.0, 5.0}) for (double gap : {1e-7, 1e-10}) {
+    tmech::tensor<double, 3, 2> const A{near_repeated::rotated_diag(base, base + gap, 2.0 * base + 1.0)};
+    tmech::tensor<double, 3, 2> const Ap{A + h * H}, Am{A - h * H};
+    auto check = [&](auto make, char const *name) {
+      tmech::tensor<double, 3, 4> const fd{(tmech::tensor<double, 3, 4>{make(Ap).derivative()} - tmech::tensor<double, 3, 4>{make(Am).derivative()}) / (2 * h)};
+      tmech::tensor<double, 3, 6> const D2{make(A).second_derivative()};
+      tmech::tensor<double, 3, 4> const action{tmech::dcontract(D2, H)};
+      EXPECT_LT(tmech::norm(tmech::tensor<double, 3, 4>{action - fd}) / tmech::norm(fd), 1e-7) << name << " base = " << base << " gap = " << gap;
+    };
+    check([](tmech::tensor<double, 3, 2> const &X) { return tmech::log(X); }, "log");
+    check([](tmech::tensor<double, 3, 2> const &X) { return tmech::exp_sym(X); }, "exp");
+    check([](tmech::tensor<double, 3, 2> const &X) { return tmech::sqrt(X); }, "sqrt");
+  }
+}
+
+// higher orders in single precision follow the double-precision result
+TEST(gtest, isotropic_tensor_function_higher_order_float) {
+  tmech::tensor<double, 3, 2> const A{near_repeated::rotated_diag(1.3, 1.3 + 1e-3, 2.4)};
+  tmech::tensor<float, 3, 2> Af;
+  for (std::size_t i = 0; i < 3; ++i)
+    for (std::size_t j = 0; j < 3; ++j)
+      Af(i, j) = static_cast<float>(A(i, j));
+  auto const d3 = tmech::log(A).derivative<3>();
+  auto const f3 = tmech::log(Af).derivative<3>();
+  auto const d4 = tmech::exp_sym(A).derivative<4>();
+  auto const f4 = tmech::exp_sym(Af).derivative<4>();
+  double diff3{0}, norm3{0}, diff4{0}, norm4{0};
+  for (std::size_t i = 0; i < d3.size(); ++i) {
+    diff3 = std::max(diff3, std::fabs(d3.raw_data()[i] - static_cast<double>(f3.raw_data()[i])));
+    norm3 = std::max(norm3, std::fabs(d3.raw_data()[i]));
+  }
+  for (std::size_t i = 0; i < d4.size(); ++i) {
+    diff4 = std::max(diff4, std::fabs(d4.raw_data()[i] - static_cast<double>(f4.raw_data()[i])));
+    norm4 = std::max(norm4, std::fabs(d4.raw_data()[i]));
+  }
+  EXPECT_LT(diff3, 1e-4 * norm3);
+  EXPECT_LT(diff4, 1e-4 * norm4);
+  float const scalar{tmech::confluent_divided_difference(tmech::isotropic_sqrt{}, std::array<float, 5>{2.f, 2.001f, 2.002f, 2.5f, 3.f})};
+  double const reference{tmech::confluent_divided_difference(tmech::isotropic_sqrt{}, std::array<double, 5>{2., static_cast<double>(2.001f), static_cast<double>(2.002f), 2.5, 3.})};
+  EXPECT_NEAR(static_cast<double>(scalar), reference, 1e-4 * std::fabs(reference));
+}
+
+TEST(gtest, eigen_decomposition_2D_negative_and_near_repeated) {
+  tmech::tensor<double, 2, 2> N;
+  N(0, 0) = -1; N(1, 1) = -2;
+  {
+    auto eig = tmech::eigen_decomposition(N);
+    const auto [lam, v] = eig.decompose();
+    EXPECT_DOUBLE_EQ(lam[0], -2.0);
+    EXPECT_DOUBLE_EQ(lam[1], -1.0);
+    EXPECT_NEAR(std::fabs(v[0](1)), 1.0, 1e-15);
+    EXPECT_NEAR(std::fabs(v[1](0)), 1.0, 1e-15);
+  }
+  for (double b : {1e-7, 1e-9, 1e-12}) {
+    tmech::tensor<double, 2, 2> A;
+    A(0, 0) = 1; A(1, 1) = 1; A(0, 1) = b; A(1, 0) = b;
+    auto eig = tmech::eigen_decomposition(A);
+    const auto [lam, v] = eig.decompose();
+    EXPECT_NEAR(lam[0], 1.0 - b, 3e-16) << b;
+    EXPECT_NEAR(lam[1], 1.0 + b, 3e-16) << b;
+    for (std::size_t i = 0; i < 2; ++i)
+      EXPECT_LT(tmech::norm(tmech::tensor<double, 2, 1>{A * v[i] - lam[i] * v[i]}), 1e-15) << b;
+    tmech::tensor<double, 2, 2> const L{tmech::log(A)};
+    EXPECT_NEAR(L(0, 1), b, 3e-16 + 1e-6 * b) << b;
+  }
+}
+
 // --- randu: generated values respect the requested [a, b) bounds ---
 TEST(gtest, randu_within_bounds) {
   tmech::tensor<double, 3, 2> A = tmech::randu<double, 3, 2>(0.0, 1.0);
@@ -2951,6 +3496,243 @@ TEST(gtest, inverse_identity_and_roundtrip_2x2) {
   auto A = test_helpers::well_conditioned_nonsym_rank2<double, 2>();
   tmech::tensor<double, 2, 2> AAinv = A * tmech::inv(A);
   EXPECT_TRUE(tmech::almost_equal(AAinv, I, 5e-6));
+}
+
+// --- second derivative of isotropic tensor functions at every eigenvalue multiplicity (issue #40) ---
+namespace second_derivative {
+template <std::size_t Dim> using t2 = tmech::tensor<double, Dim, 2>;
+template <std::size_t Dim> using t4 = tmech::tensor<double, Dim, 4>;
+template <std::size_t Dim> using t6 = tmech::tensor<double, Dim, 6>;
+
+struct log_f {
+  template <typename A> static auto apply(A const &a) { return tmech::log(a); }
+  static double second(double l) { return -1.0 / (l * l); }
+};
+struct sqrt_f {
+  template <typename A> static auto apply(A const &a) { return tmech::sqrt(a); }
+  static double second(double l) { return -0.25 / (l * std::sqrt(l)); }
+};
+struct exp_f {
+  template <typename A> static auto apply(A const &a) { return tmech::exp_sym(a); }
+  static double second(double l) { return std::exp(l); }
+};
+
+// Q diag(lambda) Q^T with a rotation that aligns no eigenvector with a basis vector
+template <std::size_t Dim> t2<Dim> spectral(std::array<double, Dim> const &lambda) {
+  t2<Dim> D;
+  for (std::size_t i = 0; i < Dim; ++i)
+    D(i, i) = lambda[i];
+  t2<Dim> Q{tmech::eye<double, Dim, 2>()};
+  Q(0, 0) = std::cos(0.4);
+  Q(0, 1) = -std::sin(0.4);
+  Q(1, 0) = std::sin(0.4);
+  Q(1, 1) = std::cos(0.4);
+  if constexpr (Dim == 3) {
+    t2<Dim> R{tmech::eye<double, Dim, 2>()};
+    R(1, 1) = std::cos(0.7);
+    R(1, 2) = -std::sin(0.7);
+    R(2, 1) = std::sin(0.7);
+    R(2, 2) = std::cos(0.7);
+    Q = t2<Dim>{Q * R};
+  }
+  return t2<Dim>{Q * D * tmech::trans(Q)};
+}
+
+// max |D2 - central difference of derivative()| over symmetric perturbations, relative to max |difference|;
+// at a repeated eigenvalue the step splits it and derivative() loses eps/split there, so take h = 1e-4
+template <typename F, std::size_t Dim> double fd_error(t2<Dim> const &A, double const h = 1e-6) {
+  t6<Dim> const D2{F::apply(A).second_derivative()};
+  double err{0}, scale{0};
+  for (std::size_t k = 0; k < Dim; ++k)
+    for (std::size_t m = 0; m < Dim; ++m) {
+      t2<Dim> dA;
+      dA(k, m) += h / 2;
+      dA(m, k) += h / 2;
+      t4<Dim> const fd{(t4<Dim>{F::apply(t2<Dim>{A + dA}).derivative()} - t4<Dim>{F::apply(t2<Dim>{A - dA}).derivative()}) / (2 * h)};
+      for (std::size_t a = 0; a < Dim; ++a)
+        for (std::size_t b = 0; b < Dim; ++b)
+          for (std::size_t c = 0; c < Dim; ++c)
+            for (std::size_t d = 0; d < Dim; ++d) {
+              err = std::max(err, std::abs(D2(a, b, c, d, k, m) - fd(a, b, c, d)));
+              scale = std::max(scale, std::abs(fd(a, b, c, d)));
+            }
+    }
+  return err / scale;
+}
+
+template <std::size_t Dim> double max_abs(t6<Dim> const &X) {
+  double r{0};
+  for (std::size_t i = 0; i < X.size(); ++i)
+    r = std::max(r, std::abs(X.raw_data()[i]));
+  return r;
+}
+
+template <typename F, std::size_t Dim> double relative_difference(t2<Dim> const &A, t2<Dim> const &B) {
+  t6<Dim> const DA{F::apply(A).second_derivative()}, DB{F::apply(B).second_derivative()};
+  return max_abs<Dim>(t6<Dim>{DA - DB}) / max_abs<Dim>(DA);
+}
+
+// at A = lambda I: f(A + H) = f(lambda) I + f'(lambda) H + f''(lambda) H H / 2 + O(H^3), so D2[H, H] = f'' H H
+template <typename F, std::size_t Dim> double isotropic_point_error(double lambda) {
+  t2<Dim> H;
+  for (std::size_t i = 0; i < Dim; ++i)
+    for (std::size_t j = 0; j < Dim; ++j)
+      H(i, j) = 0.1 * static_cast<double>(1 + i + 2 * j) + 0.1 * static_cast<double>(1 + j + 2 * i);
+  t2<Dim> const A{lambda * tmech::eye<double, Dim, 2>()};
+  t6<Dim> const D2{F::apply(A).second_derivative()};
+  t2<Dim> const got{tmech::dcontract(t4<Dim>{tmech::dcontract(D2, H)}, H)};
+  t2<Dim> const expected{F::second(lambda) * H * H};
+  return tmech::norm(t2<Dim>{got - expected}) / tmech::norm(expected);
+}
+} // namespace second_derivative
+
+TEST(gtest, isotropic_tensor_function_second_derivative_distinct_eigenvalues) {
+  using namespace second_derivative;
+  EXPECT_LT((fd_error<log_f, 3>(spectral<3>({1.5, 1.2, 0.8}))), 1e-7);
+  EXPECT_LT((fd_error<sqrt_f, 3>(spectral<3>({1.5, 1.2, 0.8}))), 1e-7);
+  EXPECT_LT((fd_error<log_f, 2>(spectral<2>({1.5, 0.8}))), 1e-7);
+  EXPECT_LT((fd_error<sqrt_f, 2>(spectral<2>({1.5, 0.8}))), 1e-7);
+  EXPECT_LT((fd_error<exp_f, 3>(spectral<3>({-2.0, -0.5, 0.3}), 1e-4)), 1e-7);
+  EXPECT_LT((fd_error<exp_f, 3>(spectral<3>({1e-3, -1e-3, 0.0}), 1e-4)), 1e-7);
+}
+
+TEST(gtest, isotropic_tensor_function_second_derivative_repeated_pair) {
+  using namespace second_derivative;
+  EXPECT_LT((fd_error<log_f, 3>(spectral<3>({1.5, 1.5, 0.8}), 1e-4)), 1e-6);
+  EXPECT_LT((fd_error<log_f, 3>(spectral<3>({0.8, 1.5, 1.5}), 1e-4)), 1e-6);
+  EXPECT_LT((fd_error<sqrt_f, 3>(spectral<3>({1.5, 1.5, 0.8}), 1e-4)), 1e-6);
+  EXPECT_LT((fd_error<sqrt_f, 3>(spectral<3>({0.8, 1.5, 1.5}), 1e-4)), 1e-6);
+  EXPECT_LT((fd_error<exp_f, 3>(spectral<3>({-1.0, -1.0, 0.5}), 1e-4)), 1e-6);
+}
+
+TEST(gtest, isotropic_tensor_function_second_derivative_float_matches_double) {
+  using namespace second_derivative;
+  for (auto const &A : {spectral<3>({1.5, 1.2, 0.8}), spectral<3>({1.5, 1.5, 0.8}), spectral<3>({1.3, 1.3, 1.3})}) {
+    tmech::tensor<float, 3, 2> Af;
+    for (std::size_t i = 0; i < 3; ++i)
+      for (std::size_t j = 0; j < 3; ++j)
+        Af(i, j) = static_cast<float>(A(i, j));
+    tmech::tensor<float, 3, 6> const Df{tmech::log(Af).second_derivative()};
+    t6<3> const D{tmech::log(A).second_derivative()};
+    t6<3> diff;
+    for (std::size_t i = 0; i < D.size(); ++i)
+      diff.raw_data()[i] = D.raw_data()[i] - static_cast<double>(Df.raw_data()[i]);
+    EXPECT_LT(max_abs<3>(diff), 1e-4 * max_abs<3>(D));
+  }
+}
+
+TEST(gtest, isotropic_tensor_function_second_derivative_all_equal) {
+  using namespace second_derivative;
+  EXPECT_LT((isotropic_point_error<log_f, 3>(1.3)), 1e-12);
+  EXPECT_LT((isotropic_point_error<sqrt_f, 3>(1.3)), 1e-12);
+  EXPECT_LT((isotropic_point_error<log_f, 2>(1.3)), 1e-12);
+  EXPECT_LT((isotropic_point_error<sqrt_f, 2>(1.3)), 1e-12);
+}
+
+TEST(gtest, isotropic_tensor_function_second_derivative_continuous_near_repeated) {
+  using namespace second_derivative;
+  for (double const gap : {1e-4, 1e-6, 1e-9}) {
+    EXPECT_LT((relative_difference<log_f, 3>(spectral<3>({1.5, 1.5, 0.8}), spectral<3>({1.5, 1.5 + gap, 0.8}))), 10 * gap + 1e-7) << gap;
+    EXPECT_LT((relative_difference<log_f, 3>(spectral<3>({1.3, 1.3, 1.3}), spectral<3>({1.3, 1.3 + gap, 1.3 + 2 * gap}))), 10 * gap + 1e-7) << gap;
+    EXPECT_LT((relative_difference<sqrt_f, 2>(spectral<2>({1.3, 1.3}), spectral<2>({1.3, 1.3 + gap}))), 10 * gap + 1e-7) << gap;
+  }
+  EXPECT_LT((fd_error<log_f, 3>(spectral<3>({1.5, 1.5 + 1e-5, 0.8}))), 1e-5);
+}
+
+TEST(gtest, isotropic_tensor_function_second_derivative_symmetries) {
+  using namespace second_derivative;
+  for (auto const &A : {spectral<3>({1.5, 1.2, 0.8}), spectral<3>({1.5, 1.5, 0.8}), spectral<3>({1.3, 1.3, 1.3})}) {
+    t6<3> const D2{tmech::log(A).second_derivative()};
+    double const s{max_abs<3>(D2)};
+    EXPECT_LT(max_abs<3>(t6<3>{D2 - tmech::basis_change<tmech::sequence<2, 1, 3, 4, 5, 6>>(D2)}), 1e-13 * s);
+    EXPECT_LT(max_abs<3>(t6<3>{D2 - tmech::basis_change<tmech::sequence<1, 2, 4, 3, 5, 6>>(D2)}), 1e-13 * s);
+    EXPECT_LT(max_abs<3>(t6<3>{D2 - tmech::basis_change<tmech::sequence<1, 2, 3, 4, 6, 5>>(D2)}), 1e-13 * s);
+    EXPECT_LT(max_abs<3>(t6<3>{D2 - tmech::basis_change<tmech::sequence<1, 2, 5, 6, 3, 4>>(D2)}), 1e-13 * s);
+  }
+}
+
+// --- isotropic tensor functions of a functor object with parameters ---
+namespace stateful_function {
+using second_derivative::t2;
+using second_derivative::t4;
+using second_derivative::t6;
+
+// Seth-Hill strain of the eigenvalues x of C: (x^(m/2) - 1)/m, ln(x)/2 for m = 0
+struct seth_hill {
+  double m;
+  double apply(double x) const { return m == 0 ? std::log(x) / 2 : (std::pow(x, m / 2) - 1) / m; }
+  double derivative(double x) const { return std::pow(x, m / 2 - 1) / 2; }
+  double second_derivative(double x) const { return (m / 2 - 1) * std::pow(x, m / 2 - 2) / 2; }
+};
+
+template <int TwiceM> struct seth_hill_f {
+  template <typename A> static auto apply(A const &a) { return tmech::isotropic_tensor_function(a, seth_hill{TwiceM / 2.0}); }
+  static double second(double x) { return seth_hill{TwiceM / 2.0}.second_derivative(x); }
+};
+
+template <std::size_t Dim> double rel(t2<Dim> const &a, t2<Dim> const &b) { return tmech::norm(t2<Dim>{a - b}) / tmech::norm(b); }
+template <std::size_t Dim> double rel(t4<Dim> const &a, t4<Dim> const &b) { return tmech::norm(t4<Dim>{a - b}) / tmech::norm(b); }
+} // namespace stateful_function
+
+TEST(gtest, isotropic_tensor_function_functor_object_values) {
+  using namespace stateful_function;
+  t2<3> const A{second_derivative::spectral<3>({1.5, 1.2, 0.8})}, I{tmech::eye<double, 3, 2>()};
+  EXPECT_LT(rel<3>(t2<3>{tmech::isotropic_tensor_function(A, seth_hill{0})}, t2<3>{0.5 * tmech::log(A)}), 1e-14);
+  EXPECT_LT(rel<3>(t2<3>{tmech::isotropic_tensor_function(A, seth_hill{1})}, t2<3>{tmech::sqrt(A) - I}), 1e-14);
+  EXPECT_LT(rel<3>(t2<3>{tmech::isotropic_tensor_function(A, seth_hill{2})}, t2<3>{0.5 * (A - I)}), 1e-14);
+  EXPECT_LT(rel<3>(t2<3>{tmech::isotropic_tensor_function(A, seth_hill{-2})}, t2<3>{0.5 * (I - tmech::inv(A))}), 1e-14);
+  // a copy keeps the parameter
+  auto const f{tmech::isotropic_tensor_function(A, seth_hill{1})};
+  auto g{f};
+  EXPECT_LT(rel<3>(t2<3>{g}, t2<3>{tmech::sqrt(A) - I}), 1e-14);
+}
+
+TEST(gtest, isotropic_tensor_function_functor_object_derivatives) {
+  using namespace stateful_function;
+  using second_derivative::fd_error;
+  using second_derivative::spectral;
+  for (auto const &A : {spectral<3>({1.5, 1.2, 0.8}), spectral<3>({1.5, 1.5, 0.8}), spectral<3>({1.3, 1.3, 1.3})}) {
+    auto ln{tmech::log(A)};
+    auto e0{tmech::isotropic_tensor_function(A, seth_hill{0})};
+    EXPECT_LT(rel<3>(t4<3>{e0.derivative()}, t4<3>{0.5 * ln.derivative()}), 1e-14);
+    t6<3> const d2{e0.second_derivative()}, d2_ln{0.5 * ln.second_derivative()};
+    EXPECT_LT(second_derivative::max_abs<3>(t6<3>{d2 - d2_ln}), 1e-14 * second_derivative::max_abs<3>(d2_ln));
+    // Green-Lagrange: derivative I^sym/2, no second derivative
+    auto e2{tmech::isotropic_tensor_function(A, seth_hill{2})};
+    t4<3> const Is{0.5 * (tmech::otimesu(tmech::eye<double, 3, 2>(), tmech::eye<double, 3, 2>()) +
+                          tmech::otimesl(tmech::eye<double, 3, 2>(), tmech::eye<double, 3, 2>()))};
+    EXPECT_LT(rel<3>(t4<3>{e2.derivative()}, t4<3>{0.5 * Is}), 1e-14);
+    EXPECT_LT(second_derivative::max_abs<3>(t6<3>{e2.second_derivative()}), 1e-14);
+  }
+  EXPECT_LT((fd_error<seth_hill_f<3>, 3>(spectral<3>({1.5, 1.2, 0.8}))), 1e-7);
+  EXPECT_LT((fd_error<seth_hill_f<-4>, 3>(spectral<3>({1.5, 1.2, 0.8}))), 1e-7);
+  EXPECT_LT((fd_error<seth_hill_f<1>, 3>(spectral<3>({1.5, 1.5, 0.8}), 1e-4)), 1e-6);
+  EXPECT_LT((fd_error<seth_hill_f<6>, 2>(spectral<2>({1.5, 0.8}))), 1e-7);
+  EXPECT_LT((second_derivative::isotropic_point_error<seth_hill_f<3>, 3>(1.3)), 1e-12);
+}
+
+// A rank-8 by rank-2 double contraction has 729 GEMV rows; it must compile
+// and agree with a plain loop over the contracted indices.
+TEST(gtest, dcontract_rank8_rank2_matches_loop) {
+  using T8 = tmech::tensor<double, 3, 8>;
+  using T2 = tmech::tensor<double, 3, 2>;
+  T8 A;
+  T2 B;
+  test_helpers::seeded_randn(A);
+  test_helpers::seeded_randn(B);
+
+  const tmech::tensor<double, 3, 6> C = tmech::dcontract(A, B);
+
+  const double *a = A.raw_data();
+  const double *b = B.raw_data();
+  const double *c = C.raw_data();
+  for (std::size_t r = 0; r < 729; ++r) {
+    double ref = 0.0;
+    for (std::size_t k = 0; k < 9; ++k) {
+      ref += a[r * 9 + k] * b[k];
+    }
+    EXPECT_NEAR(c[r], ref, 1e-12);
+  }
 }
 
 // --- symdiff end-to-end: a constitutive stress -> consistent tangent ---

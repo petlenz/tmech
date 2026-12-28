@@ -10,55 +10,38 @@
 
 namespace detail {
 
-// Central finite-difference stencil descriptor. _Points selects the accuracy
-// order: 2 -> O(h^2) (the classic (f(x+h)-f(x-h))/(2h)), 5 -> O(h^4),
-// 7 -> O(h^6). nodes() lists the non-zero (offset, weight) pairs and divisor()
-// the shared denominator, i.e. f'(x) ~= (sum_k w_k f(x + k*h)) / (divisor*h).
+// Central first-derivative stencil of half-width k (order 2k), k = _Points/2:
+// f'(x) ~= (1/h) sum_j w_j (f(x+jh) - f(x-jh)), w_j = (-1)^(j+1) (k!)^2/(j (k-j)! (k+j)!).
 template<std::size_t _Points>
 struct numdiff_stencil
 {
-    static constexpr inline auto nodes()noexcept{
-        if constexpr (_Points == 2){
-            return std::array<std::pair<int, double>, 2>{{{-1, -1.0}, {1, 1.0}}};
-        }else if constexpr (_Points == 5){
-            return std::array<std::pair<int, double>, 4>{
-                {{-2, 1.0}, {-1, -8.0}, {1, 8.0}, {2, -1.0}}};
-        }else if constexpr (_Points == 7){
-            return std::array<std::pair<int, double>, 6>{
-                {{-3, -1.0}, {-2, 9.0}, {-1, -45.0}, {1, 45.0}, {2, -9.0}, {3, 1.0}}};
-        }else{
-            static_assert(_Points == 2 || _Points == 5 || _Points == 7,
-                          "num_diff_central: unsupported stencil size (supported: 2, 5, 7 points)");
-            return std::array<std::pair<int, double>, 2>{{{-1, -1.0}, {1, 1.0}}};
+    static_assert(_Points == 2 || (_Points >= 3 && _Points % 2 == 1),
+                  "num_diff_central: unsupported stencil size (2 or an odd number >= 3)");
+
+    static constexpr std::size_t half_width{_Points < 3 ? 1 : _Points/2};
+
+    static constexpr inline auto weights()noexcept{
+        std::array<double, half_width> w{};
+        double ratio{1.0}; // (k!)^2 / ((k-j)! (k+j)!)
+        for(std::size_t j{1}; j <= half_width; ++j){
+            ratio *= static_cast<double>(half_width - j + 1) / static_cast<double>(half_width + j);
+            w[j-1] = (j % 2 == 1 ? ratio : -ratio) / static_cast<double>(j);
         }
+        return w;
     }
 
-    static constexpr inline double divisor()noexcept{
-        if constexpr (_Points == 5){
-            return 12.0;
-        }else if constexpr (_Points == 7){
-            return 60.0;
-        }else{
-            return 2.0;
-        }
-    }
-
-    // Combine the sampled function values into a derivative estimate.
-    // __base_scale is the plain 2-point factor 1/(2h) that the kernels already
-    // compute; multiplying by (2/divisor) turns the weighted node sum into the
-    // higher-order estimate and reduces to the original exactly for _Points==2.
-    // __sample(k) must return an already-materialised value at x + k*(unit step)
-    // so no expression-template temporaries dangle in the accumulation.
+    // __sample(j) must return a materialised value of f at node j (x + j*h).
     template<typename _ResultT, typename _ScaleT, typename _SampleFn>
-    static constexpr inline _ResultT combine(_SampleFn && __sample, _ScaleT const __base_scale)noexcept{
-        constexpr auto nds{nodes()};
-        const _ScaleT scale{__base_scale * static_cast<_ScaleT>(2.0 / divisor())};
-        _ResultT acc{__sample(nds[0].first) * static_cast<_ScaleT>(nds[0].second)};
-        for(std::size_t n{1}; n < nds.size(); ++n){
-            const _ResultT s{__sample(nds[n].first)};
-            acc = acc + s * static_cast<_ScaleT>(nds[n].second);
+    static constexpr inline _ResultT combine(_SampleFn && __sample, _ScaleT const __inv_h)noexcept{
+        constexpr auto w{weights()};
+        constexpr int k{static_cast<int>(half_width)};
+        // outermost (smallest) weights first
+        _ResultT acc{(__sample(k) - __sample(-k)) * static_cast<_ScaleT>(w[half_width-1])};
+        for(int j{k-1}; j > 0; --j){
+            const _ResultT term{(__sample(j) - __sample(-j)) * static_cast<_ScaleT>(w[static_cast<std::size_t>(j-1)])};
+            acc += term;
         }
-        return acc * scale;
+        return acc * __inv_h;
     }
 };
 
@@ -100,24 +83,24 @@ private:
 
     template <typename Function, typename Direction, typename Result, typename T>
     static constexpr inline auto scalar_wrt_scalar(Function __func, Direction const& __A, Result & __result, T const __eps)noexcept{
-        const T base{static_cast<T>(1.0)/(static_cast<T>(2.0)*__eps)};
+        const T inv_h{static_cast<T>(1.0)/__eps};
         auto sample = [&](int __k){ return __func(__A + static_cast<T>(__k)*__eps); };
-        __result = stencil::template combine<T>(sample, base);
+        __result = stencil::template combine<T>(sample, inv_h);
     }
 
     template <typename Function, typename Direction, typename Result, typename T>
     static constexpr inline auto tensor_wrt_scalar(Function __func, Direction const& __A, Result & __result, T const __eps)noexcept{
         using output_type = decltype(__func(__A));
         using result_tensor = tensor<T, output_type::dimension(), output_type::rank()>;
-        const T base{static_cast<T>(1.0)/(static_cast<T>(2.0)*__eps)};
+        const T inv_h{static_cast<T>(1.0)/__eps};
         auto sample = [&](int __k){ return result_tensor(__func(__A + static_cast<T>(__k)*__eps)); };
-        __result = stencil::template combine<result_tensor>(sample, base);
+        __result = stencil::template combine<result_tensor>(sample, inv_h);
     }
 
     template <typename Function, typename Direction, typename Result, typename T>
     static constexpr inline auto scalar_wrt_tensor(Function __func, Direction const& __A, Result & __result, T const __eps)noexcept{
         using direction_loop = typename meta_for_loop_deep<Direction::dimension(), Direction::rank()-1>::type;
-        const T base{static_cast<T>(1.0)/(static_cast<T>(2.0)*__eps)};
+        const T inv_h{static_cast<T>(1.0)/__eps};
         //dS/dC_{ij}
         tensor<T, Direction::dimension(), Direction::rank()> D(__A);
 
@@ -128,7 +111,7 @@ private:
                 D(Numbers...) = __A(Numbers...);
                 return v;
             };
-            __result(Numbers...) = stencil::template combine<T>(sample, base);
+            __result(Numbers...) = stencil::template combine<T>(sample, inv_h);
         };
 
         direction_loop::loop(diff_kernal);
@@ -150,7 +133,7 @@ private:
         using function_loop =
             typename meta_for_loop_deep<Direction::dimension(),
                                         func_result_tensor::rank() - 1>::type;
-        const T base{static_cast<T>(1.0)/(static_cast<T>(2.0)*__eps)};
+        const T inv_h{static_cast<T>(1.0)/__eps};
 
         static_assert(Position::size() ==
                           (Direction::rank() + func_result_tensor::rank()),
@@ -165,7 +148,7 @@ private:
                 D(ONumbers...) = __A(ONumbers...);
                 return v;
             };
-            const func_result_tensor Blk{stencil::template combine<func_result_tensor>(sample, base)};
+            const func_result_tensor Blk{stencil::template combine<func_result_tensor>(sample, inv_h)};
 
             auto diff_kernal = [&](auto ...INumbers){
                 const auto tuple = std::make_tuple(INumbers..., ONumbers...);

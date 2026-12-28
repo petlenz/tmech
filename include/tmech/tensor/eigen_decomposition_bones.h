@@ -15,6 +15,12 @@
 #include "eigen_decomposition_eigenvalues_bones.h"
 #include "eigen_decomposition_eigenvalues_meat.h"
 
+// Ascending eigenpairs without changing the solver's native ordering or basis signs.
+template <typename Value, std::size_t Dim> struct eigen_decomposition_result {
+    std::array<Value, Dim> eigenvalues{};
+    std::array<tensor<Value, Dim, 1>, Dim> eigenvectors{};
+};
+
 namespace detail {
 
 // Forward declarations
@@ -30,7 +36,7 @@ template <typename _Tensor> class eigen_decomposition_lapack;
  *        repeated-eigenvalue detection, sorting, and math helpers.
  *
  * Derived classes must implement:
- *   constexpr inline auto compute_decomposition(bool eigenvectors) noexcept;
+ *   constexpr inline auto compute_decomposition() noexcept;  // eigenvalues and eigenvectors
  *
  * @tparam _Tensor  Tensor expression type.
  * @tparam _Derived CRTP derived class.
@@ -60,11 +66,13 @@ public:
     eigen_decomposition_base(eigen_decomposition_base const &data) noexcept;
 
     constexpr inline auto decompose() noexcept;
+    inline auto decompose_ascending() noexcept;
     constexpr inline auto decompose_eigenbasis()noexcept;
 
     constexpr inline auto eigenvalues() const noexcept;
     constexpr inline auto eigenvectors() const noexcept;
     constexpr inline auto eigenbasis()const noexcept;
+    constexpr inline auto const& projectors()const noexcept;
 
     constexpr inline auto all_eigenvalues_repeated() const noexcept;
     constexpr inline auto pair_eigenvalues_repeated() const noexcept;
@@ -74,13 +82,10 @@ public:
 
     constexpr inline auto get_repeated_eigenvalues() noexcept;
     constexpr inline auto evaluate_eigenbasis()noexcept;
-    constexpr inline auto sort_eigenvalues(int sortType, bool isRotation,
-                                           bool eigenvectors) noexcept;
+    constexpr inline auto sort_eigenvalues(int sortType, bool isRotation) noexcept;
 
   protected:
-    static constexpr inline auto cross(value_type *data,
-                                       value_type const *const lhs,
-                                       value_type const *const rhs) noexcept;
+    static constexpr inline bool close(value_type a, value_type b) noexcept;
     static constexpr inline auto dot(value_type const *const lhs,
                                      value_type const *const rhs) noexcept;
     static constexpr inline auto mul(value_type *data,
@@ -91,6 +96,7 @@ public:
     std::array<value_type, Dim> _eigval;
     std::array<tensor1, Dim> _eigvectors;
     std::array<tensor2, Dim> _eig_basis;
+    std::array<tensor2, Dim> _projectors; ///< e_i (x) e_i for every eigenvalue, no merging
     std::array<size_type, Dim> _non_repeated_eigenvalues;
     std::array<size_type, Dim> _permut;
     bool _all_repeated_eigenvalues;
@@ -133,17 +139,15 @@ public:
 
   using base::base; // inherit constructors
 
-  constexpr inline auto compute_decomposition(bool eigenvectors) noexcept;
+  constexpr inline auto compute_decomposition() noexcept;
 
 private:
-  constexpr inline auto evaluate_detail_2D(bool eigenvectors, value_type _a00,
-                                           value_type _a01, value_type _a10,
-                                           value_type _a11) noexcept;
+  constexpr inline auto evaluate_detail_2D(value_type a00, value_type a01,
+                                           value_type a11) noexcept;
 
-  constexpr inline auto evaluate_detail_3D(bool eigenvectors, value_type _a00,
-                                           value_type _a01, value_type _a02,
-                                           value_type _a11, value_type _a12,
-                                           value_type _a22) noexcept;
+  constexpr inline auto evaluate_detail_3D(value_type _a00, value_type _a01,
+                                           value_type _a02, value_type _a11,
+                                           value_type _a12, value_type _a22) noexcept;
 
   constexpr inline auto
   compute_orthogonal_complement(tensor1 const &W, tensor1 &U,
@@ -202,7 +206,7 @@ public:
 
   using base::base; // inherit constructors
 
-  constexpr inline auto compute_decomposition(bool eigenvectors) noexcept;
+  constexpr inline auto compute_decomposition() noexcept;
 };
 #endif // TMECH_ENABLE_LAPACK
 

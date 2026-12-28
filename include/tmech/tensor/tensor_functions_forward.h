@@ -8,6 +8,23 @@
 #ifndef TENSOR_FUNCTIONS_FORWARD_H
 #define TENSOR_FUNCTIONS_FORWARD_H
 
+namespace detail {
+// Default step per stencil: higher orders balance truncation against round-off
+// at a larger h. Two (and three) points keep the caller's two-point value.
+template<std::size_t _Points>
+constexpr inline double numdiff_default_step(double const __two_point)noexcept{
+    if constexpr (_Points < 5){
+        return __two_point;
+    }else if constexpr (_Points == 5){
+        return 1e-3;
+    }else if constexpr (_Points == 7){
+        return 5e-3;
+    }else{
+        return 1e-2;
+    }
+}
+}
+
 /**
  * @brief Compares two tensor expressions if they are almost equal.
  *
@@ -243,6 +260,16 @@ constexpr inline _T sign(_T const value);
  */
 template<typename _TupleSequence = void, typename _Tensor, typename _T, typename, typename>
 constexpr inline auto convert_tensor_to_voigt(_Tensor && __tensor, _T * __ptr);
+
+/**
+ * @brief Converts a symmetric tensor into Mandel's notation
+ *
+ * Packs a symmetric rank-2 tensor into a length-6 (3D) / length-3 (2D) array
+ * and a rank-4 tensor into a 6x6 / 3x3 matrix, with the isometric √2 weights
+ * on the off-diagonal slots (so `A:B == mandel(A)·mandel(B)`).
+ */
+template<typename _Tensor, typename _T, typename, typename>
+constexpr inline auto convert_tensor_to_mandel(_Tensor && __tensor, _T * __ptr);
 
 /**
  * @brief General basis rearrangement. Controlled by template parameter
@@ -560,12 +587,43 @@ constexpr inline auto sign(_Tensor && __tensor, typename std::decay<_Tensor>::ty
  * B = tmech::isotropic_tensor_function<sqrt>(A);
  * \endcode
  *
+ * The second overload takes a functor object, so the scalar function may carry parameters
+ * (its member functions need not be static):
+ * \code{.cpp}
+ * struct seth_hill{
+ * double m;
+ * double apply(double x)const{return (std::pow(x, m/2) - 1)/m;}
+ * double derivative(double x)const{return std::pow(x, m/2 - 1)/2;}
+ * double second_derivative(double x)const{return (m/2 - 1)*std::pow(x, m/2 - 2)/2;}
+ * };
+ *
+ * B = tmech::isotropic_tensor_function(A, seth_hill{1.0});
+ * \endcode
+ *
+ * @note Do not modify the input tensor after constructing the expression. An lvalue input
+ * is held by reference and decomposed on first use (value or any derivative); later calls
+ * reuse that decomposition, so a change to the input is seen only if nothing was evaluated
+ * yet. Construct a new expression for the new input.
+ *
  * @tparam _Function
  * @tparam _Tensor Tensor object
  * @param __tensor Tensor expression
+ * @param __function Functor object (second overload)
 */
 template<typename _Function, typename _Tensor, typename >
 constexpr inline auto isotropic_tensor_function(_Tensor && __tensor);
+
+template<typename _Function, typename _Tensor, typename >
+constexpr inline auto isotropic_tensor_function(_Tensor && __tensor, _Function const& __function);
+
+template<typename Value, std::size_t Dim> struct eigen_decomposition_result;
+
+// Construct the same function expression from already computed eigenpairs.
+// The expression copies them; later changes to pairs do not affect it.
+template<typename Value, std::size_t Dim, typename Function>
+inline auto isotropic_tensor_function(eigen_decomposition_result<Value, Dim> const& pairs,
+                                      Function const& function);
+
 
 
 /**
@@ -930,17 +988,18 @@ constexpr inline auto norm(tensor_base<Derived> const& data_base);
  *
  * @tparam _Position Index permutation of the assembled derivative (defaults to
  * the natural order).
- * @tparam _Points Central-difference stencil size, selecting the accuracy
- * order: 2 (default) -> O(h^2), 5 -> O(h^4), 7 -> O(h^6). Higher orders reduce
- * truncation error at the cost of extra function evaluations, and want a
- * correspondingly larger step @p __h.
+ * @tparam _Points Central-difference stencil size: 2 (default) -> O(h^2), or an
+ * odd number 2k+1 -> O(h^(2k)), e.g. 5 -> O(h^4), 7 -> O(h^6). Higher orders
+ * reduce truncation error at the cost of extra function evaluations.
  * @param func Input type/function f(x), used for the numerical differentiation.
  * This type/function needs to provide an overloaded access operator(x).
  * @param x A given point, at which the function is evaluated.
- * @param __dx Is
+ * @param __h Step size. Default (and recommended for arguments of order one):
+ * 1e-7 for 2 points, 1e-3 for 5, 5e-3 for 7, 1e-2 for 9 and more.
  */
 template<typename _Position = void, std::size_t _Points = 2, typename _Function, typename _Point>
-inline auto num_diff_central(_Function __func, _Point const& __x, double const __h = 1e-7);
+inline auto num_diff_central(_Function __func, _Point const& __x,
+                             double const __h = detail::numdiff_default_step<_Points>(1e-7));
 
 
 /**
@@ -971,15 +1030,25 @@ inline auto num_diff_central(_Function __func, _Point const& __x, double const _
  *               return tmech::num_diff_sym_central<Sym2x2>(func, F);
  *               };
  * auto ddfunc_res = tmech::num_diff_sym_central<Sym2x2, Sym4x4>(dfunc, X);
+ *
+ * //five points: the result symmetry comes first, std::tuple<> if there is none
+ * auto dfunc4 = tmech::num_diff_sym_central<Sym2x2, std::tuple<>, 5>(func, X);
  * \endcode
+ *
+ * @tparam _SymDirection Symmetry of the argument.
+ * @tparam _SymResult Symmetry of a tensor-valued derivative; std::tuple<> (the
+ * default) otherwise. It has to be written out when @p _Points is given.
+ * @tparam _Points Stencil size, see num_diff_central.
  *
  * @param func Input type/function f(x), used for the numerical differentiation.
  * This type/function needs to provide an overloaded access operator(x).
  * @param x A given point, at which the function is evaluated.
- * @param __dx Is
+ * @param __h Step size. Default: 5e-6 for 2 points, 1e-3 for 5, 5e-3 for 7,
+ * 1e-2 for 9 and more.
  */
 template<typename _SymDirection, typename _SymResult = std::tuple<>, std::size_t _Points = 2, typename _Function, typename _Point>
-inline auto num_diff_sym_central(_Function __func, _Point const& __x, double const __h = 5e-6);
+inline auto num_diff_sym_central(_Function __func, _Point const& __x,
+                                 double const __h = detail::numdiff_default_step<_Points>(5e-6));
 
 template<typename T>
 constexpr inline auto convert_3D_to_2D(tensor<T, 3, 2> const& A);
