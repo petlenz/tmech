@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- `dcontract`, `ddcontract`, `inner_product`, `operator*` and `dot` no longer keep
+  copies of plain operands, and keep the result only when it is read element-wise
+  (`+=`, `-=`, inside an expression); results above `TMECH_CONTRACTION_STACK_LIMIT`
+  (16 KiB) are then held on the heap. `o += ddcontract(A, B)` for 3D rank-8 tensors
+  needs 1.6 KB of stack instead of 158 KB at `-O3` and 2 KB instead of 473 KB at
+  `-O0`; results are bit-identical ([#45](https://github.com/petlenz/tmech/issues/45)).
+
 ## [1.3.0] - 2026-12-22
 
 ### Fixed
