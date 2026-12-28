@@ -10,8 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - `try_inv` / `try_invf` for rank-4 tensors: the result of `inv` / `invf` as a
   `std::optional`, empty when the LU factorization meets a pivot whose reciprocal
-  is not finite (zero, subnormal or NaN)
+  is not finite: a zero, a NaN, or a subnormal too small to be inverted
   ([#52](https://github.com/petlenz/tmech/issues/52)).
+
+### Fixed
+- `cof` and `adj` of a 1x1 tensor return 1 instead of `1/a`
+  ([#53](https://github.com/petlenz/tmech/issues/53)).
+- `det`, `inv` and `invf` accept a 1x1 tensor (rank-2 and rank-4 inverse), so the
+  symbolic `det` and the derivatives of `cof`/`adj` compile in dimension 1
+  ([#56](https://github.com/petlenz/tmech/issues/56)).
 
 ## [1.3.0] - 2026-12-22
 

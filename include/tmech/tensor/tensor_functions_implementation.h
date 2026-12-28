@@ -586,7 +586,9 @@ constexpr inline auto det(tensor_base<_Derived>const& __A){
     tensor<typename _Derived::value_type, _Derived::dimension(), _Derived::rank()> temp{__A.convert()};
     //det wrapper
     constexpr auto rows{temp.dimension()};
-    if constexpr (rows == 2){
+    if constexpr (rows == 1){
+        return temp.raw_data()[0];
+    }else if constexpr (rows == 2){
         return detail::det_2_2(temp.raw_data());
     }else if constexpr (rows == 3){
         return detail::det_3_3(temp.raw_data());

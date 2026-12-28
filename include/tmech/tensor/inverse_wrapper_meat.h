@@ -14,6 +14,18 @@ namespace detail {
 // inverse_wrapper_base — shared LU / direct inversion routines
 //==========================================================================
 
+// True if 1/__pivot is finite, i.e. |__pivot| > 2^-max_exponent = min()/4.
+// Tests the pivot, not the reciprocal, so -ffast-math cannot drop it.
+template <typename _ValueType>
+constexpr inline bool inverse_wrapper_base<_ValueType>::invertible_pivot(
+    value_type const __pivot) noexcept {
+  const value_type bound(std::numeric_limits<value_type>::min() /
+                         safe_cast<value_type>(4));
+  const value_type abs_pivot(
+      __pivot >= safe_cast<value_type>(0) ? __pivot : -__pivot);
+  return abs_pivot > bound;
+}
+
 // LU decomposition with partial (row) pivoting. The permutation
 // vector __P stores the row that landed at position i after swaps —
 // so __P[i] is the source row in the original matrix. Doolittle
@@ -37,8 +49,9 @@ namespace detail {
 //       swapped in first and the multiplier collapses to O(1).
 //
 // Singular matrix: returns false if the reciprocal of any pivot is not
-// finite (zero, subnormal or NaN pivot). The factorization still runs
-// to completion, so inv() keeps producing +Inf / NaN in that case.
+// finite (a zero, a NaN, or a subnormal too small to be inverted). The
+// factorization still runs to completion, so inv() keeps producing
+// +Inf / NaN in that case.
 template <typename _ValueType>
 template <std::size_t Rows>
 constexpr auto inverse_wrapper_base<_ValueType>::lu_detail(
@@ -76,10 +89,7 @@ constexpr auto inverse_wrapper_base<_ValueType>::lu_detail(
     }
 
     const value_type Akk = safe_cast<value_type>(1.0) / __A[i * Rows + i];
-    // false for +-Inf and NaN
-    const value_type abs_Akk =
-        Akk >= safe_cast<value_type>(0) ? Akk : -Akk;
-    regular = regular && abs_Akk <= std::numeric_limits<value_type>::max();
+    regular = regular && invertible_pivot(__A[i * Rows + i]);
     for (std::size_t j{i + 1}; j < Rows; ++j) {
       const_cast<value_type &>(__A[j * Rows + i]) *= Akk;
     }
@@ -243,7 +253,8 @@ template <typename _Tensor, typename ..._Sequences>
 template<typename _Result>
 constexpr inline auto inverse_wrapper<_Tensor, _Sequences...>::evaluate_imp(_Result const& __result)noexcept{
     if constexpr (rank() == 4){
-        if constexpr (std::tuple_size_v<_Tuple> == 2){
+        // a 1x1x1x1 tensor has no Voigt form and is inverted as a full one
+        if constexpr (std::tuple_size_v<_Tuple> == 2 && dimension() != 1){
             return voigt_rank_4(__result);
         }else{
             //full
@@ -346,9 +357,14 @@ constexpr inline auto inverse_wrapper<_Tensor, _Sequences...>::evaluate_imp(valu
     constexpr auto RANK{rank()};
 
     if constexpr (DIM == 1){
+      // rank 4 reports like its LU path, so try_inv must not assert
+      if constexpr (RANK == 2) {
+        assert(__data[0] != value_type{} && "inv(): singular 1x1 tensor (value is zero)");
+      }
+      const bool regular{inv_base::invertible_pivot(__data[0])};
       const_cast<value_type &>(__result[0]) =
           safe_cast<value_type>(1.) / __data[0];
-      return true;
+      return regular;
     }
 
     if constexpr (RANK == 2) {
@@ -473,9 +489,14 @@ inverse_wrapper<_Tensor>::evaluate_imp(value_type const *__result,
   constexpr auto RANK{rank()};
 
   if constexpr (DIM == 1) {
+    // rank 4 reports like its LU path, so try_inv must not assert
+    if constexpr (RANK == 2) {
+      assert(__data[0] != value_type{} && "inv(): singular 1x1 tensor (value is zero)");
+    }
+    const bool regular{inv_base::invertible_pivot(__data[0])};
     const_cast<value_type &>(__result[0]) =
         safe_cast<value_type>(1.) / __data[0];
-    return true;
+    return regular;
   }
 
   if constexpr (RANK == 2) {
