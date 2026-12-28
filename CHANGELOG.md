@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `tensor::operator*=` with a tensor operand returned wrong values: the
+  contraction was written into the tensor while it was still being read
+  ([#65](https://github.com/petlenz/tmech/issues/65)).
+
 ## [1.3.0] - 2026-12-22
 
 ### Fixed
