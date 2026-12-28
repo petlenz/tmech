@@ -122,6 +122,17 @@ Fully anisotropic tensors
 .. _invf-func-ref:
 .. doxygenfunction:: invf(_Tensor &&__tensor, _Sequences...)
    :project: tmech
+
+Singular fourth order tensors
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. _try-inv-func-ref:
+.. doxygenfunction:: try_inv(_Tensor &&__tensor, _Sequences...)
+   :project: tmech
+
+.. _try-invf-func-ref:
+.. doxygenfunction:: try_invf(_Tensor &&__tensor, _Sequences...)
+   :project: tmech
    
 Volumetric and deviatoric parts
 ===============================

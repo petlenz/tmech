@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `try_inv` / `try_invf` for rank-4 tensors: the result of `inv` / `invf` as a
+  `std::optional`, empty when the LU factorization meets a pivot whose reciprocal
+  is not finite (zero, subnormal or NaN)
+  ([#52](https://github.com/petlenz/tmech/issues/52)).
+
 ## [1.3.0] - 2026-12-22
 
 ### Fixed

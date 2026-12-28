@@ -3341,6 +3341,138 @@ TEST(gtest, inverse_identity_and_roundtrip_2x2) {
   EXPECT_TRUE(tmech::almost_equal(AAinv, I, 5e-6));
 }
 
+// --- try_inv / try_invf: singular rank-4 operands (issue #52) ---
+namespace try_inverse {
+
+template <typename T, std::size_t Dim> using t4 = tmech::tensor<T, Dim, 4>;
+
+// minor symmetric identity with the (0,0,0,0) entry, a Voigt pivot, set to p
+template <typename T, std::size_t Dim> t4<T, Dim> minor_diagonal(T const p) {
+  auto const I{tmech::eye<T, Dim, 2>()};
+  t4<T, Dim> A{(tmech::otimesu(I, I) + tmech::otimesl(I, I)) * T(0.5)};
+  A(0, 0, 0, 0) = p;
+  return A;
+}
+
+// identity of the full (invf) convention with the (0,0,0,0) pivot set to p
+template <typename T, std::size_t Dim> t4<T, Dim> full_diagonal(T const p) {
+  auto const I{tmech::eye<T, Dim, 2>()};
+  t4<T, Dim> A{tmech::otimesu(I, I)};
+  A(0, 0, 0, 0) = p;
+  return A;
+}
+
+template <typename T, std::size_t Dim> void pivot_tolerance() {
+  using limits = std::numeric_limits<T>;
+  // 2^(max_exponent - 1) is the largest finite power of two
+  T const smallest_regular{std::ldexp(T(1), 1 - limits::max_exponent)};
+  T const largest_singular{std::ldexp(T(1), -limits::max_exponent)};
+
+  for (T const p : {T(0), -T(0), limits::denorm_min(), largest_singular,
+                    -largest_singular, limits::quiet_NaN()}) {
+    EXPECT_FALSE(tmech::try_inv(minor_diagonal<T, Dim>(p)).has_value()) << p;
+    EXPECT_FALSE(tmech::try_invf(full_diagonal<T, Dim>(p)).has_value()) << p;
+  }
+  for (T const p : {smallest_regular, -smallest_regular, limits::min(),
+                    limits::epsilon()}) {
+    auto const minor{tmech::try_inv(minor_diagonal<T, Dim>(p))};
+    ASSERT_TRUE(minor.has_value()) << p;
+    EXPECT_EQ(T(1) / p, (*minor)(0, 0, 0, 0));
+    auto const full{tmech::try_invf(full_diagonal<T, Dim>(p))};
+    ASSERT_TRUE(full.has_value()) << p;
+    EXPECT_EQ(T(1) / p, (*full)(0, 0, 0, 0));
+  }
+}
+
+template <typename T, std::size_t Dim> void singular_and_regular() {
+  auto const I{tmech::eye<T, Dim, 2>()};
+  t4<T, Dim> const IIsym{(tmech::otimesu(I, I) + tmech::otimesl(I, I)) * T(0.5)};
+  t4<T, Dim> const II{tmech::otimesu(I, I)};
+  t4<T, Dim> const IxI{tmech::otimes(I, I)};
+  T const eps{std::is_same_v<T, float> ? T(1e-5) : T(1e-12)};
+  using s12 = tmech::sequence<1, 2>;
+  using s34 = tmech::sequence<3, 4>;
+  using s14 = tmech::sequence<1, 4>;
+  using s23 = tmech::sequence<2, 3>;
+  using sf = tmech::sequence<1, 3, 4, 2>;
+  using sn = tmech::sequence<1, 2, 3, 4>;
+
+  // major and minor symmetric: isotropic stiffness is regular, I x I is not
+  t4<T, Dim> const C{T(4) * IIsym + T(3) * IxI};
+  t4<T, Dim> const C_outer{tmech::basis_change<sf>(C)};
+  auto const C_inv{tmech::try_inv(C)};
+  ASSERT_TRUE(C_inv.has_value());
+  EXPECT_TRUE(tmech::almost_equal(*C_inv, t4<T, Dim>{tmech::inv(C)}, eps));
+  EXPECT_TRUE(tmech::almost_equal(tmech::dcontract(*C_inv, C), IIsym, eps));
+  auto const C_explicit{tmech::try_inv(C, s12(), s34())};
+  ASSERT_TRUE(C_explicit.has_value());
+  EXPECT_TRUE(tmech::almost_equal(*C_explicit, *C_inv, eps));
+  auto const C_perm{tmech::try_inv(C_outer, s14(), s23())};
+  ASSERT_TRUE(C_perm.has_value());
+  EXPECT_TRUE(tmech::almost_equal(*C_perm, t4<T, Dim>{tmech::inv(C_outer, s14(), s23())}, eps));
+  EXPECT_FALSE(tmech::try_inv(IxI).has_value());
+  EXPECT_FALSE(tmech::try_inv(t4<T, Dim>{tmech::basis_change<sf>(IxI)}, s14(), s23()).has_value());
+
+  // minor symmetric, major asymmetric
+  t4<T, Dim> M{C};
+  M(0, 0, 1, 1) += T(1);
+  auto const M_inv{tmech::try_inv(M)};
+  ASSERT_TRUE(M_inv.has_value());
+  EXPECT_TRUE(tmech::almost_equal(*M_inv, t4<T, Dim>{tmech::inv(M)}, eps));
+  t4<T, Dim> M_singular{C};
+  for (std::size_t k = 0; k < Dim; ++k)
+    for (std::size_t l = 0; l < Dim; ++l)
+      M_singular(0, 0, k, l) = T(0);
+  EXPECT_FALSE(tmech::try_inv(M_singular).has_value());
+
+  // full: II is regular, IIsym is only invertible on symmetric tensors
+  t4<T, Dim> const F{C + T(2) * II};
+  auto const F_inv{tmech::try_invf(F)};
+  ASSERT_TRUE(F_inv.has_value());
+  EXPECT_TRUE(tmech::almost_equal(*F_inv, t4<T, Dim>{tmech::invf(F)}, eps));
+  EXPECT_TRUE(tmech::almost_equal(tmech::dcontract(*F_inv, F), II, eps));
+  auto const F_id{tmech::try_invf(F, sn())};
+  ASSERT_TRUE(F_id.has_value());
+  EXPECT_TRUE(tmech::almost_equal(*F_id, *F_inv, eps));
+  t4<T, Dim> const F_outer{tmech::basis_change<sf>(F)};
+  using back = tmech::sequence<1, 4, 2, 3>;
+  auto const F_perm{tmech::try_invf(F_outer, back())};
+  ASSERT_TRUE(F_perm.has_value());
+  EXPECT_TRUE(tmech::almost_equal(*F_perm, t4<T, Dim>{tmech::invf(F_outer, back())}, eps));
+  EXPECT_TRUE(tmech::try_inv(IIsym).has_value());
+  EXPECT_FALSE(tmech::try_invf(IIsym).has_value());
+  EXPECT_FALSE(tmech::try_invf(IIsym, sn()).has_value());
+  EXPECT_FALSE(tmech::try_invf(t4<T, Dim>{tmech::basis_change<sf>(IIsym)}, back()).has_value());
+
+  // lazy and temporary operands
+  auto const lazy{tmech::try_inv(C + C)};
+  ASSERT_TRUE(lazy.has_value());
+  EXPECT_TRUE(tmech::almost_equal(*lazy, t4<T, Dim>{T(0.5) * *C_inv}, eps));
+  EXPECT_FALSE(tmech::try_inv(C - C).has_value());
+  EXPECT_FALSE(tmech::try_invf(F - F).has_value());
+
+  // invertible although the determinant underflows
+  T const tiny{std::sqrt(std::numeric_limits<T>::min())};
+  EXPECT_TRUE(tmech::try_inv(t4<T, Dim>{tiny * IIsym}).has_value());
+  EXPECT_TRUE(tmech::try_invf(t4<T, Dim>{tiny * II}).has_value());
+}
+
+} // namespace try_inverse
+
+TEST(gtest, try_inv_pivot_tolerance) {
+  try_inverse::pivot_tolerance<double, 2>();
+  try_inverse::pivot_tolerance<double, 3>();
+  try_inverse::pivot_tolerance<float, 2>();
+  try_inverse::pivot_tolerance<float, 3>();
+}
+
+TEST(gtest, try_inv_singular_and_regular) {
+  try_inverse::singular_and_regular<double, 2>();
+  try_inverse::singular_and_regular<double, 3>();
+  try_inverse::singular_and_regular<float, 2>();
+  try_inverse::singular_and_regular<float, 3>();
+}
+
 // --- second derivative of isotropic tensor functions at every eigenvalue multiplicity (issue #40) ---
 namespace second_derivative {
 template <std::size_t Dim> using t2 = tmech::tensor<double, Dim, 2>;

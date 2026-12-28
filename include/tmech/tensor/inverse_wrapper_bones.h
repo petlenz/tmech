@@ -101,6 +101,10 @@ public:
     template<typename _Result>
     constexpr inline auto evaluate(_Result const& __result)noexcept;
 
+    /// Rank-4 only: evaluate into __result, false if the operand is singular.
+    template<typename _Result>
+    constexpr inline auto try_evaluate(_Result const& __result)noexcept;
+
     constexpr inline auto raw_data()const noexcept;
 
     constexpr inline auto direct_access(std::size_t __idx) const noexcept {
@@ -169,6 +173,10 @@ public:
 
   template <typename _Result>
   constexpr inline auto evaluate(_Result const &__result) noexcept;
+
+  /// Rank-4 only: evaluate into __result, false if the operand is singular.
+  template <typename _Result>
+  constexpr inline auto try_evaluate(_Result const &__result) noexcept;
 
   constexpr inline auto raw_data() const noexcept;
 
