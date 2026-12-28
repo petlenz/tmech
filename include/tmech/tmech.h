@@ -29,6 +29,7 @@
 #include <type_traits>
 #include <any>
 #include <map>
+#include <memory>
 #include <complex>
 #include <cstring>
 #include <string>

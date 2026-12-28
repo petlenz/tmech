@@ -9,7 +9,53 @@
 #define INNER_PRODUCT_WRAPPER_BONES_H
 
 
+#ifndef TMECH_CONTRACTION_STACK_LIMIT
+// Largest contraction result, in bytes, kept inside the expression object; a larger
+// result that is read element-wise (e.g. in o += dcontract(A, B)) goes to the heap.
+#define TMECH_CONTRACTION_STACK_LIMIT 16384
+#endif
+
 namespace detail {
+
+// Result buffer of a contraction that is read element-wise. A copy starts empty,
+// as the copy is evaluated again before it is read.
+template <typename _Tensor, bool _Heap = (sizeof(_Tensor) > TMECH_CONTRACTION_STACK_LIMIT)>
+class contraction_result
+{
+public:
+    constexpr contraction_result()noexcept:_data(){}
+    constexpr contraction_result(contraction_result const&)noexcept:_data(){}
+    constexpr contraction_result& operator=(contraction_result const&)noexcept = default;
+    constexpr inline _Tensor& get()noexcept{return _data;}
+    constexpr inline _Tensor const& get()const noexcept{return _data;}
+private:
+    _Tensor _data;
+};
+
+// Large results are allocated at the first element-wise evaluation, so assigning
+// straight into a tensor never allocates.
+template <typename _Tensor>
+class contraction_result<_Tensor, true>
+{
+public:
+    contraction_result()noexcept = default;
+    contraction_result(contraction_result const&)noexcept:_data(){}
+    contraction_result& operator=(contraction_result const& __other)noexcept{
+        if(this != &__other){
+            _data = __other._data ? std::make_unique<_Tensor>(*__other._data) : nullptr;
+        }
+        return *this;
+    }
+    inline _Tensor& get()noexcept{
+        if(!_data){
+            _data = std::make_unique<_Tensor>();
+        }
+        return *_data;
+    }
+    inline _Tensor const& get()const noexcept{return *_data;}
+private:
+    std::unique_ptr<_Tensor> _data;
+};
 
 template <typename LHS, typename RHS, typename SequenceLHS, typename SequenceRHS>
 class inner_product_wrapper : public tensor_base<inner_product_wrapper<LHS, RHS, SequenceLHS, SequenceRHS>>
@@ -61,12 +107,12 @@ public:
     constexpr inline auto raw_data()const noexcept;
 
     constexpr inline auto direct_access(std::size_t __idx)const noexcept{
-        return _data.direct_access(__idx);
+        return _data.get().direct_access(__idx);
     }
 
 #ifdef TMECH_HAS_XSIMD
     auto batch_access(std::size_t __idx) const noexcept {
-        return xsimd::batch<value_type>::load_unaligned(&_data.raw_data()[__idx]);
+        return xsimd::batch<value_type>::load_unaligned(&_data.get().raw_data()[__idx]);
     }
 #endif
 
@@ -81,9 +127,7 @@ private:
 private:
     LHS _lhs;
     RHS _rhs;
-    tensor<value_type, dimension(), rank()> _data;
-    tensor<value_type, dimension(), data_type_LHS::rank()> _lhs_temp;
-    tensor<value_type, dimension(), data_type_RHS::rank()> _rhs_temp;
+    contraction_result<tensor<value_type, dimension(), rank()>> _data;
 
     using sorted_sequence_lhs = bubble_sort_sequence_t<sequence_inner_lhs>;
     using sorted_sequence_rhs = bubble_sort_sequence_t<sequence_inner_rhs>;

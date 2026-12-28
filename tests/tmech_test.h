@@ -949,6 +949,69 @@ template <typename T, std::size_t Dim> inline auto well_conditioned_defgrad() {
     }                                                                          \
   }
 
+template <typename TensorA, typename TensorB>
+inline bool same_values(TensorA const &a, TensorB const &b) {
+  return std::equal(a.raw_data(), a.raw_data() + a.size(), b.raw_data());
+}
+
+// A contraction read element-wise (+=, -=, inside an expression) gives exactly
+// the sum with the contraction evaluated on its own, also when the target is
+// one of the operands.
+#define contraction_in_place(ValueType, Dim)                                   \
+  TEST(gtest, contraction_in_place_##ValueType##_##Dim) {                      \
+    using T2 = tmech::tensor<ValueType, Dim, 2>;                               \
+    using T4 = tmech::tensor<ValueType, Dim, 4>;                               \
+    const T4 A = tmech::randn<ValueType, Dim, 4>();                            \
+    const T4 B = tmech::randn<ValueType, Dim, 4>();                            \
+    const T2 b = tmech::randn<ValueType, Dim, 2>();                            \
+    {                                                                          \
+      const T4 p = tmech::dcontract(A, B);                                     \
+      T4 o = A;                                                                \
+      o += tmech::dcontract(o, B);                                             \
+      EXPECT_TRUE(same_values(o, T4(A + p)));                                  \
+      o = B;                                                                   \
+      o -= tmech::dcontract(A, o);                                             \
+      EXPECT_TRUE(same_values(o, T4(B - p)));                                  \
+      o = A;                                                                   \
+      o = o + tmech::dcontract(o, B) * ValueType(2);                           \
+      EXPECT_TRUE(same_values(o, T4(A + p * ValueType(2))));                   \
+    }                                                                          \
+    {                                                                          \
+      const T2 p = tmech::dcontract(A, tmech::dcontract(B, b));               \
+      T2 o = b;                                                                \
+      o += tmech::dcontract(A, tmech::dcontract(B, o));                       \
+      EXPECT_TRUE(same_values(o, T2(b + p)));                                  \
+      o = b;                                                                   \
+      o = tmech::eval(tmech::dcontract(A, o));                                 \
+      EXPECT_TRUE(same_values(o, T2(tmech::dcontract(A, b))));                 \
+    }                                                                          \
+  }
+
+// Rank 8 in 3D: the contraction holds no copy of its plain operands, and its
+// result goes to the heap when read element-wise.
+TEST(gtest, contraction_large_result) {
+  using T8 = tmech::tensor<double, 3, 8>;
+  using T4 = tmech::tensor<double, 3, 4>;
+  const T8 A = tmech::randn<double, 3, 8>();
+  const T8 B = tmech::randn<double, 3, 8>();
+  const T4 C = tmech::randn<double, 3, 4>();
+  EXPECT_LT(sizeof(tmech::ddcontract(A, B)), 64u);
+  EXPECT_LT(sizeof(tmech::dcontract(C, C)), 2 * sizeof(T4));
+  const T8 p = tmech::ddcontract(A, B);
+  T8 o = A;
+  o += tmech::ddcontract(A, B);
+  EXPECT_TRUE(same_values(o, T8(A + p)));
+  o = A;
+  o -= tmech::ddcontract(o, B);
+  EXPECT_TRUE(same_values(o, T8(A - p)));
+  o = B;
+  o = tmech::eval(tmech::ddcontract(A, o));
+  EXPECT_TRUE(same_values(o, p));
+  const T4 q = tmech::ddcontract(p, C);
+  EXPECT_TRUE(same_values(T4(tmech::ddcontract(tmech::ddcontract(A, B), C)), q));
+  EXPECT_TRUE(same_values(T4(C + tmech::ddcontract(tmech::ddcontract(A, B), C)), T4(C + q)));
+}
+
 // outer product test — safe with randn
 #define outer_product2(ValueType, Dim)                                         \
   TEST(gtest, outer_product2_##ValueType##_##Dim) {                            \
@@ -2632,6 +2695,12 @@ inner_product_lazy(complexd, 2);
 inner_product_lazy(complexd, 3);
 inner_product_lazy(complexf, 2);
 inner_product_lazy(complexf, 3);
+contraction_in_place(double, 1);
+contraction_in_place(double, 2);
+contraction_in_place(double, 3);
+contraction_in_place(float, 3);
+contraction_in_place(complexd, 2);
+contraction_in_place(complexf, 3);
 
 outer_product2(double, 1);
 outer_product2(double, 2);
