@@ -93,8 +93,53 @@ constexpr auto inline dcontract(_TensorLHS && __tensor_lhs, _TensorRHS && __tens
     using TensorTypeLHS = typename std::decay<_TensorLHS>::type;
     using TensorTypeRHS = typename std::decay<_TensorRHS>::type;
 
-    if constexpr(TensorTypeLHS::rank() == 2 && TensorTypeRHS::rank() == 2){
+    constexpr int KindLHS{detail::outer_product_kind<TensorTypeLHS>::value};
+    constexpr int KindRHS{detail::outer_product_kind<TensorTypeRHS>::value};
+    constexpr auto RankLHS{TensorTypeLHS::rank()};
+    constexpr auto RankRHS{TensorTypeRHS::rank()};
+    // An outer product of two rank-2 tensors is contracted factor by factor instead of being
+    // built: X = otimes(a,b) is a_ij b_kl, otimesu(a,b) a_ik b_jl, otimesl(a,b) a_il b_jk.
+    // Products are grouped so that every contraction evaluates both operands first.
+    if constexpr(RankLHS == 2 && RankRHS == 2){
         return detail::dot_wrapper::evaluate(std::forward<_TensorLHS>(__tensor_lhs), std::forward<_TensorRHS>(__tensor_rhs));
+    }else if constexpr(KindLHS != 0 && RankRHS == 2){
+        auto&& a{std::forward<_TensorLHS>(__tensor_lhs).lhs_operand()};
+        auto&& b{std::forward<_TensorLHS>(__tensor_lhs).rhs_operand()};
+        using A = decltype(a);
+        using B = decltype(b);
+        if constexpr(KindLHS == 1){
+            // a_ij (b_kl E_kl)
+            return std::forward<A>(a)*dcontract(std::forward<B>(b), std::forward<_TensorRHS>(__tensor_rhs));
+        }else if constexpr(KindLHS == 2){
+            // a_ik E_kl b_jl = (a E bᵀ)_ij
+            return (std::forward<A>(a)*std::forward<_TensorRHS>(__tensor_rhs))*trans(std::forward<B>(b));
+        }else{
+            // a_il E_kl b_jk = (a Eᵀ bᵀ)_ij
+            return (std::forward<A>(a)*trans(std::forward<_TensorRHS>(__tensor_rhs)))*trans(std::forward<B>(b));
+        }
+    }else if constexpr(KindLHS == 1 && RankRHS == 4){
+        // a_ij (b_mn C_mnkl)
+        return otimes(std::forward<_TensorLHS>(__tensor_lhs).lhs_operand(),
+                      dcontract(std::forward<_TensorLHS>(__tensor_lhs).rhs_operand(), std::forward<_TensorRHS>(__tensor_rhs)));
+    }else if constexpr(KindRHS != 0 && RankLHS == 2){
+        auto&& a{std::forward<_TensorRHS>(__tensor_rhs).lhs_operand()};
+        auto&& b{std::forward<_TensorRHS>(__tensor_rhs).rhs_operand()};
+        using A = decltype(a);
+        using B = decltype(b);
+        if constexpr(KindRHS == 1){
+            // (E_ij a_ij) b_kl
+            return dcontract(std::forward<_TensorLHS>(__tensor_lhs), std::forward<A>(a))*std::forward<B>(b);
+        }else if constexpr(KindRHS == 2){
+            // E_ij a_ik b_jl = (aᵀ E b)_kl
+            return trans(std::forward<A>(a))*(std::forward<_TensorLHS>(__tensor_lhs)*std::forward<B>(b));
+        }else{
+            // E_ij a_il b_jk = (bᵀ Eᵀ a)_kl
+            return trans(std::forward<B>(b))*(trans(std::forward<_TensorLHS>(__tensor_lhs))*std::forward<A>(a));
+        }
+    }else if constexpr(KindRHS == 1 && RankLHS == 4){
+        // (C_ijmn a_mn) b_kl
+        return otimes(dcontract(std::forward<_TensorLHS>(__tensor_lhs), std::forward<_TensorRHS>(__tensor_rhs).lhs_operand()),
+                      std::forward<_TensorRHS>(__tensor_rhs).rhs_operand());
     }else{
         using _SequenceRHS = sequence<1,2>;
         using _SequenceLHS = sequence<TensorTypeLHS::rank()-1,TensorTypeLHS::rank()>;

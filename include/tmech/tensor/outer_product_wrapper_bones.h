@@ -43,9 +43,14 @@ public:
 
     constexpr inline auto evaluate()noexcept;
 
-    constexpr inline auto const& lhs_operand()const noexcept{return lhs;}
+    // An operand held by value is moved out of an expiring product; one held by reference stays one.
+    constexpr inline _LHS const& lhs_operand()const & noexcept{return lhs;}
 
-    constexpr inline auto const& rhs_operand()const noexcept{return rhs;}
+    constexpr inline _LHS lhs_operand()&& noexcept{return std::move(lhs);}
+
+    constexpr inline _RHS const& rhs_operand()const & noexcept{return rhs;}
+
+    constexpr inline _RHS rhs_operand()&& noexcept{return std::move(rhs);}
 
 private:
     _LHS lhs;

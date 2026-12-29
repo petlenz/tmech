@@ -60,14 +60,10 @@ constexpr inline auto inner_product_wrapper<_LHS, _RHS, _SequenceLHS, _SequenceR
     constexpr bool basis_change_rhs{!std::is_same_v<add_value_sequence_t<sequence_t<RankRHS-1>,1>, new_basis_rhs>};
     constexpr bool temp_lhs{basis_change_lhs || !is_detected<has_raw_data, data_type_LHS>::value};
     constexpr bool temp_rhs{basis_change_rhs || !is_detected<has_raw_data, data_type_RHS>::value};
-    using shortcut = outer_product_contraction<data_type_LHS, data_type_RHS, _SequenceLHS, _SequenceRHS>;
 
-    // A double contraction with an outer product of two rank-2 tensors skips the rank-4 tensor.
-    // Otherwise operands with contiguous data in the right order are read in place; only lazy
+    // Operands with contiguous data in the right order are read in place; only lazy
     // or permuted operands are evaluated into a temporary, before the result is written.
-    if constexpr (shortcut::value){
-        shortcut::template evaluate<value_type>(__result.raw_data(), _lhs, _rhs);
-    }else if constexpr (temp_lhs && temp_rhs){
+    if constexpr (temp_lhs && temp_rhs){
         tensor<value_type, dimension(), RankLHS> lhs_temp;
         tensor<value_type, dimension(), RankRHS> rhs_temp;
         lhs_temp.template change_basis_view<new_basis_lhs>() = _lhs;
