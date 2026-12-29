@@ -21,6 +21,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (16 KiB) are then held on the heap. `o += ddcontract(A, B)` for 3D rank-8 tensors
   needs 1.6 KB of stack instead of 158 KB at `-O3` and 2 KB instead of 473 KB at
   `-O0`; results are bit-identical ([#45](https://github.com/petlenz/tmech/issues/45)).
+- `dcontract` with an outer product of two rank-2 tensors no longer builds the rank-4
+  tensor: `otimes(a,b):E` is `a (b:E)`, `E:otimes(a,b)` is `(E:a) b`, `otimesu(a,b):E`
+  is `a E bᵀ`, `otimesl(a,b):E` is `a Eᵀ bᵀ` (and `E:otimesu`, `E:otimesl` likewise),
+  and `C:otimes(a,b)`, `otimes(a,b):C` contract `C` with one factor only. In 3D
+  `dcontract(otimes(a,b), E)` takes 52 instead of 669 instructions (g++-13 -O3), the
+  same as a hand-written loop; values agree to 1e-14
+  ([#67](https://github.com/petlenz/tmech/issues/67)).
 
 ### Fixed
 - `cof` and `adj` of a 1x1 tensor return 1 instead of `1/a`

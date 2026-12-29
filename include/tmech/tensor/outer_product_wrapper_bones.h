@@ -43,6 +43,10 @@ public:
 
     constexpr inline auto evaluate()noexcept;
 
+    constexpr inline auto const& lhs_operand()const noexcept{return lhs;}
+
+    constexpr inline auto const& rhs_operand()const noexcept{return rhs;}
+
 private:
     _LHS lhs;
     _RHS rhs;

@@ -987,6 +987,112 @@ inline bool same_values(TensorA const &a, TensorB const &b) {
     }                                                                          \
   }
 
+template <typename Expression>
+struct contracts_outer_product : std::false_type {};
+
+template <typename LHS, typename RHS, typename SeqL, typename SeqR>
+struct contracts_outer_product<tmech::detail::inner_product_wrapper<LHS, RHS, SeqL, SeqR>>
+    : std::bool_constant<tmech::detail::outer_product_contraction<
+          std::decay_t<LHS>, std::decay_t<RHS>, SeqL, SeqR>::value> {};
+
+template <typename Expression>
+constexpr bool contracts_outer_product_v =
+    contracts_outer_product<std::decay_t<Expression>>::value;
+
+// A double contraction with otimes, otimesu or otimesl skips the rank-4 tensor; it
+// matches the contraction with the evaluated outer product, also for lazy operands,
+// in +=, -= and inside expressions, and when the target is one of the operands.
+#define contraction_outer_product(ValueType, Dim, Tol)                         \
+  TEST(gtest, contraction_outer_product_##ValueType##_##Dim) {                 \
+    using T2 = tmech::tensor<ValueType, Dim, 2>;                               \
+    using T4 = tmech::tensor<ValueType, Dim, 4>;                               \
+    const T2 a = tmech::randn<ValueType, Dim, 2>();                            \
+    const T2 b = tmech::randn<ValueType, Dim, 2>();                            \
+    const T2 E = tmech::randn<ValueType, Dim, 2>();                            \
+    const T4 C = tmech::randn<ValueType, Dim, 4>();                            \
+    const T4 X1 = tmech::otimes(a, b);                                         \
+    const T4 X2 = tmech::otimesu(a, b);                                        \
+    const T4 X3 = tmech::otimesl(a, b);                                        \
+    const auto near = [](auto const &x, auto const &y) {                       \
+      return almost_equal_tensor_scaled(x, y, Tol, 0.0);                       \
+    };                                                                         \
+    static_assert(contracts_outer_product_v<decltype(tmech::dcontract(         \
+                      tmech::otimes(a, b), E))>);                              \
+    static_assert(contracts_outer_product_v<decltype(tmech::dcontract(         \
+                      tmech::otimesu(a, b), E))>);                             \
+    static_assert(contracts_outer_product_v<decltype(tmech::dcontract(         \
+                      tmech::otimesl(a, b), E))>);                             \
+    static_assert(contracts_outer_product_v<decltype(tmech::dcontract(         \
+                      E, tmech::otimes(a, b)))>);                              \
+    static_assert(contracts_outer_product_v<decltype(tmech::dcontract(         \
+                      E, tmech::otimesu(a, b)))>);                             \
+    static_assert(contracts_outer_product_v<decltype(tmech::dcontract(         \
+                      E, tmech::otimesl(a, b)))>);                             \
+    static_assert(contracts_outer_product_v<decltype(tmech::dcontract(         \
+                      tmech::otimes(a, b), C))>);                              \
+    static_assert(contracts_outer_product_v<decltype(tmech::dcontract(         \
+                      C, tmech::otimes(a, b)))>);                              \
+    static_assert(!contracts_outer_product_v<decltype(tmech::dcontract(        \
+                      C, tmech::otimesu(a, b)))>);                             \
+    static_assert(!contracts_outer_product_v<decltype(tmech::dcontract(X1, E))>); \
+    EXPECT_TRUE(near(T2(tmech::dcontract(tmech::otimes(a, b), E)),             \
+                     T2(tmech::dcontract(X1, E))));                            \
+    EXPECT_TRUE(near(T2(tmech::dcontract(tmech::otimesu(a, b), E)),            \
+                     T2(tmech::dcontract(X2, E))));                            \
+    EXPECT_TRUE(near(T2(tmech::dcontract(tmech::otimesl(a, b), E)),            \
+                     T2(tmech::dcontract(X3, E))));                            \
+    EXPECT_TRUE(near(T2(tmech::dcontract(tmech::otimesu(a, b), E)),            \
+                     T2(a * E * tmech::trans(b))));                            \
+    EXPECT_TRUE(near(T2(tmech::dcontract(tmech::otimesl(a, b), E)),            \
+                     T2(a * tmech::trans(E) * tmech::trans(b))));              \
+    EXPECT_TRUE(near(T2(tmech::dcontract(E, tmech::otimes(a, b))),             \
+                     T2(tmech::dcontract(E, X1))));                            \
+    EXPECT_TRUE(near(T2(tmech::dcontract(E, tmech::otimesu(a, b))),            \
+                     T2(tmech::dcontract(E, X2))));                            \
+    EXPECT_TRUE(near(T2(tmech::dcontract(E, tmech::otimesl(a, b))),            \
+                     T2(tmech::dcontract(E, X3))));                            \
+    EXPECT_TRUE(near(T4(tmech::dcontract(tmech::otimes(a, b), C)),             \
+                     T4(tmech::dcontract(X1, C))));                            \
+    EXPECT_TRUE(near(T4(tmech::dcontract(C, tmech::otimes(a, b))),             \
+                     T4(tmech::dcontract(C, X1))));                            \
+    EXPECT_TRUE(near(T4(tmech::dcontract(C, tmech::otimesu(a, b))),            \
+                     T4(tmech::dcontract(C, X2))));                            \
+    {                                                                          \
+      const T2 f = a + b;                                                      \
+      const T2 g = ValueType(2) * b;                                           \
+      const T2 h = E - a;                                                      \
+      EXPECT_TRUE(near(T2(tmech::dcontract(tmech::otimesu(a + b, ValueType(2) * b), E - a)), \
+                       T2(tmech::dcontract(T4(tmech::otimesu(f, g)), h))));    \
+      EXPECT_TRUE(near(T2(tmech::dcontract(E - a, tmech::otimesl(a + b, ValueType(2) * b))), \
+                       T2(tmech::dcontract(h, T4(tmech::otimesl(f, g))))));    \
+      EXPECT_TRUE(near(T4(tmech::dcontract(tmech::otimes(a + b, g), C + C)),   \
+                       T4(tmech::dcontract(T4(tmech::otimes(f, g)), T4(C + C))))); \
+      const auto X = tmech::otimesl(a, b);                                     \
+      EXPECT_TRUE(near(T2(E + tmech::dcontract(E, X)),                         \
+                       T2(E + tmech::dcontract(E, X3))));                      \
+    }                                                                          \
+    {                                                                          \
+      T2 o = E;                                                                \
+      o += tmech::dcontract(tmech::otimesu(a, b), o);                          \
+      EXPECT_TRUE(near(o, T2(E + T2(tmech::dcontract(X2, E)))));               \
+      o = E;                                                                   \
+      o -= tmech::dcontract(o, tmech::otimes(a, b));                           \
+      EXPECT_TRUE(near(o, T2(E - T2(tmech::dcontract(E, X1)))));               \
+      o = a;                                                                   \
+      o = tmech::dcontract(tmech::otimesu(o, b), E);                           \
+      EXPECT_TRUE(near(o, T2(tmech::dcontract(X2, E))));                       \
+      o = E;                                                                   \
+      o = tmech::eval(tmech::dcontract(tmech::otimesl(a, b), o));              \
+      EXPECT_TRUE(near(o, T2(tmech::dcontract(X3, E))));                       \
+      T4 p = C;                                                                \
+      p -= tmech::dcontract(tmech::otimes(a, b), p);                           \
+      EXPECT_TRUE(near(p, T4(C - T4(tmech::dcontract(X1, C)))));               \
+      p = C;                                                                   \
+      p = tmech::eval(tmech::dcontract(p, tmech::otimes(a, b)));               \
+      EXPECT_TRUE(near(p, T4(tmech::dcontract(C, X1))));                       \
+    }                                                                          \
+  }
+
 // Rank 8 in 3D: the contraction holds no copy of its plain operands, and its
 // result goes to the heap when read element-wise.
 TEST(gtest, contraction_large_result) {
@@ -2858,6 +2964,11 @@ contraction_in_place(double, 3);
 contraction_in_place(float, 3);
 contraction_in_place(complexd, 2);
 contraction_in_place(complexf, 3);
+contraction_outer_product(double, 1, 1e-14);
+contraction_outer_product(double, 2, 1e-14);
+contraction_outer_product(double, 3, 1e-14);
+contraction_outer_product(float, 3, 1e-5);
+contraction_outer_product(complexd, 3, 1e-14);
 
 outer_product2(double, 1);
 outer_product2(double, 2);
