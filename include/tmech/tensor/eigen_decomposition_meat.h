@@ -34,7 +34,7 @@ eigen_decomposition_base<_Tensor, _Derived>::eigen_decomposition_base(
     : _data(), _eigval(), _eigvectors(), _eig_basis(),
       _non_repeated_eigenvalues({0}), _permut(),
       _all_repeated_eigenvalues(false), _pair_repeated_eigenvalues(false),
-      _is_init(false), _data_base(data) {}
+      _is_init(false), _nonfinite(false), _data_base(data) {}
 
 template <typename _Tensor, typename _Derived>
 eigen_decomposition_base<_Tensor, _Derived>::eigen_decomposition_base(
@@ -42,7 +42,7 @@ eigen_decomposition_base<_Tensor, _Derived>::eigen_decomposition_base(
     : _data(), _eigval(), _eigvectors(), _eig_basis(),
       _non_repeated_eigenvalues({0}), _permut(),
       _all_repeated_eigenvalues(false), _pair_repeated_eigenvalues(false),
-      _is_init(false), _data_base(data._data_base) {}
+      _is_init(false), _nonfinite(false), _data_base(data._data_base) {}
 
 template <typename _Tensor, typename _Derived>
 constexpr inline auto
@@ -61,9 +61,12 @@ inline auto eigen_decomposition_base<_Tensor, _Derived>::decompose_ascending() n
   const auto& vectors = std::get<1>(eigenpairs);
   std::array<size_type, Dim> order{};
   std::iota(order.begin(), order.end(), size_type{0});
-  std::sort(order.begin(), order.end(), [&](size_type a, size_type b) {
-    return values[a] < values[b];
-  });
+  // NaN eigenvalues have no order; fast-math comparisons on them are undefined.
+  if (!_nonfinite) {
+    std::sort(order.begin(), order.end(), [&](size_type a, size_type b) {
+      return values[a] < values[b];
+    });
+  }
   eigen_decomposition_result<value_type, Dim> result;
   for (size_type i = 0; i < Dim; ++i) {
     result.eigenvalues[i] = values[order[i]];
@@ -83,6 +86,15 @@ eigen_decomposition_base<_Tensor, _Derived>::decompose_eigenbasis() noexcept {
     std::iota(_non_repeated_eigenvalues.begin(),
               _non_repeated_eigenvalues.end(), 0);
     static_cast<_Derived *>(this)->compute_decomposition();
+    // NaN eigenpairs: skip the projector arithmetic, which fast-math may fold to finite values.
+    if (_nonfinite) {
+      for (size_type i{0}; i < Dim; ++i) {
+        fill_nan(_projectors[i].raw_data(), Dim * Dim);
+        fill_nan(_eig_basis[i].raw_data(), Dim * Dim);
+      }
+      _is_init = true;
+      return std::make_tuple(eigenvalues(), eigenbasis());
+    }
     for (size_type i{0}; i < Dim; ++i)
       _projectors[i] = otimes(_eigvectors[i], _eigvectors[i]);
     get_repeated_eigenvalues();
@@ -233,49 +245,61 @@ eigen_decomposition_base<_Tensor, _Derived>::evaluate_eigenbasis() noexcept {
   }
 }
 
-// std::isfinite is folded to true under -ffinite-math-only, so test the exponent bits there.
+// Under -ffinite-math-only the compiler may assume every floating-point value is finite and fold
+// std::isfinite or a bit test of such a value, so read the bits from memory through a volatile.
 template <typename _Tensor, typename _Derived>
 inline bool eigen_decomposition_base<_Tensor, _Derived>::finite_entry(
-    value_type const value) noexcept {
+    value_type const *const value) noexcept {
 #if defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__
-  if constexpr (std::is_same_v<value_type, float>) {
-    std::uint32_t bits;
-    std::memcpy(&bits, &value, sizeof(bits));
-    return (bits & 0x7f800000u) != 0x7f800000u;
-  } else if constexpr (std::is_same_v<value_type, double>) {
-    std::uint64_t bits;
-    std::memcpy(&bits, &value, sizeof(bits));
-    return (bits & 0x7ff0000000000000u) != 0x7ff0000000000000u;
+  if constexpr (std::is_same_v<value_type, float> || std::is_same_v<value_type, double>) {
+    using bits_type = std::conditional_t<sizeof(value_type) == 4, std::uint32_t, std::uint64_t>;
+    constexpr int mantissa{std::numeric_limits<value_type>::digits - 1};
+    constexpr bits_type exponent{static_cast<bits_type>(~bits_type{0} >> 1 >> mantissa << mantissa)};
+    bits_type bits;
+    std::memcpy(&bits, value, sizeof(bits));
+    volatile bits_type const opaque{bits};
+    return (opaque & exponent) != exponent;
   } else {
-    return std::isfinite(value);
+    return std::isfinite(*value);
   }
 #else
-  return std::isfinite(value);
+  return std::isfinite(*value);
 #endif
+}
+
+// Writes a quiet NaN as a bit pattern: a NaN value may be dropped under -ffinite-math-only.
+template <typename _Tensor, typename _Derived>
+inline void eigen_decomposition_base<_Tensor, _Derived>::fill_nan(
+    value_type *const data, size_type const size) noexcept {
+  if constexpr (std::is_same_v<value_type, float> || std::is_same_v<value_type, double>) {
+    using bits_type = std::conditional_t<sizeof(value_type) == 4, std::uint32_t, std::uint64_t>;
+    constexpr int mantissa{std::numeric_limits<value_type>::digits - 1};
+    constexpr bits_type exponent{static_cast<bits_type>(~bits_type{0} >> 1 >> mantissa << mantissa)};
+    constexpr bits_type nan{static_cast<bits_type>(exponent | bits_type{1} << (mantissa - 1))};
+    for (size_type i{0}; i < size; ++i)
+      std::memcpy(data + i, &nan, sizeof(nan));
+  } else {
+    std::fill(data, data + size, std::numeric_limits<value_type>::quiet_NaN());
+  }
 }
 
 // A non-finite entry anywhere gives NaN eigenpairs: the solvers' comparisons (std::max,
 // off2 > 0, convergence tests) would drop a NaN and return finite values.
 // TMECH_EIGEN_NO_NONFINITE_CHECK removes the check; define it for the whole program.
 template <typename _Tensor, typename _Derived>
-constexpr inline bool
+inline bool
 eigen_decomposition_base<_Tensor, _Derived>::nonfinite_input() noexcept {
-#ifdef TMECH_EIGEN_NO_NONFINITE_CHECK
-  return false;
-#else
-  bool finite{true};
-  for (size_type i{0}; i < Dim; ++i)
-    for (size_type j{0}; j < Dim; ++j)
-      finite = finite && finite_entry(_data(i, j));
-  if (finite)
-    return false;
-  constexpr value_type nan{std::numeric_limits<value_type>::quiet_NaN()};
-  for (size_type i{0}; i < Dim; ++i) {
-    _eigval[i] = nan;
-    _eigvectors[i].fill(nan);
+  _nonfinite = false;
+#ifndef TMECH_EIGEN_NO_NONFINITE_CHECK
+  for (size_type i{0}; i < Dim * Dim; ++i)
+    _nonfinite = _nonfinite || !finite_entry(_data.raw_data() + i);
+  if (_nonfinite) {
+    fill_nan(_eigval.data(), Dim);
+    for (size_type i{0}; i < Dim; ++i)
+      fill_nan(_eigvectors[i].raw_data(), Dim);
   }
-  return true;
 #endif
+  return _nonfinite;
 }
 
 // --- Static helpers ---
@@ -285,11 +309,6 @@ eigen_decomposition_base<_Tensor, _Derived>::nonfinite_input() noexcept {
 template <typename _Tensor, typename _Derived>
 constexpr inline bool eigen_decomposition_base<_Tensor, _Derived>::close(
     value_type const a, value_type const b) noexcept {
-#if defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__
-  // A NaN may compare as close here and would merge into a finite identity eigenbasis.
-  if (!finite_entry(a) || !finite_entry(b))
-    return false;
-#endif
   const auto tol{std::sqrt(std::numeric_limits<value_type>::epsilon())};
   return std::fabs(a - b) <= tol * std::max(std::fabs(a), std::fabs(b));
 }
