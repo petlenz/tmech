@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <cstring>
 #include <random>
 #include <type_traits>
 #include <tmech/tmech.h>
@@ -90,6 +91,13 @@ inline bool almost_equal_tensor_scaled(
   const double ref = std::max(1.0, std::max(n_actual, n_expected));
   const double tol = std::max(abs_floor, rel_tol * ref);
   return err <= tol;
+}
+
+// same object representation entry by entry, for paths that must not round differently
+template <typename Tensor>
+inline bool bit_identical(Tensor const &actual, Tensor const &expected) {
+  return std::memcmp(actual.raw_data(), expected.raw_data(),
+                     Tensor::size() * sizeof(typename Tensor::value_type)) == 0;
 }
 
 #define EXPECT_TENSOR_NEAR(actual, expected, rel_tol, abs_floor)              \
@@ -1114,15 +1122,15 @@ template <typename T, std::size_t Dim> inline auto well_conditioned_defgrad() {
         divided.raw_data()[i] = ref.raw_data()[i] / s;                         \
       }                                                                        \
       res = s * product;                                                       \
-      EXPECT_TRUE(almost_equal_tensor_scaled(res, times));                     \
+      EXPECT_TRUE(bit_identical(res, times));                                  \
       res = product * s;                                                       \
-      EXPECT_TRUE(almost_equal_tensor_scaled(res, times));                     \
+      EXPECT_TRUE(bit_identical(res, times));                                  \
       res = product / s;                                                       \
-      EXPECT_TRUE(almost_equal_tensor_scaled(res, divided));                   \
+      EXPECT_TRUE(bit_identical(res, divided));                                \
       const T4 constructed = s * product;                                      \
-      EXPECT_TRUE(almost_equal_tensor_scaled(constructed, times));             \
+      EXPECT_TRUE(bit_identical(constructed, times));                          \
       const T4 evaluated{tmech::eval(product / s)};                            \
-      EXPECT_TRUE(almost_equal_tensor_scaled(evaluated, divided));             \
+      EXPECT_TRUE(bit_identical(evaluated, divided));                          \
       res = c;                                                                 \
       res += s * product;                                                      \
       EXPECT_TRUE(almost_equal_tensor_scaled(res, T4(c + times)));             \
@@ -1135,7 +1143,7 @@ template <typename T, std::size_t Dim> inline auto well_conditioned_defgrad() {
       std::array<ValueType, Dim * Dim * Dim * Dim> storage{};                  \
       tmech::adaptor<ValueType, Dim, 4, tmech::full<Dim>> view(storage.data());\
       view = s * product;                                                      \
-      EXPECT_TRUE(almost_equal_tensor_scaled(T4(view), times));                \
+      EXPECT_TRUE(bit_identical(T4(view), times));                             \
     };                                                                         \
     const tmech::eye<ValueType, Dim, 2> I{};                                   \
     T2 one;                                                                    \
@@ -1178,7 +1186,7 @@ template <typename T, std::size_t Dim> inline auto well_conditioned_defgrad() {
     check(tmech::otimesu(I, I), ref_iu);                                       \
     check(tmech::otimesl(I, I), ref_il);                                       \
     res = tmech::otimesu(I, I);                                                \
-    EXPECT_TRUE(almost_equal_tensor_scaled(res, ref_iu));                      \
+    EXPECT_TRUE(bit_identical(res, ref_iu));                                   \
     res = s * tmech::otimes(I, I);                                             \
     res += s * tmech::otimesu(I, I);                                           \
     res += s * tmech::otimesl(I, I);                                           \
@@ -1194,7 +1202,7 @@ template <typename T, std::size_t Dim> inline auto well_conditioned_defgrad() {
       }                                                                        \
     }                                                                          \
     big = s * tmech::otimes(I4, I);                                            \
-    EXPECT_TRUE(almost_equal_tensor_scaled(big, big_ref));                     \
+    EXPECT_TRUE(bit_identical(big, big_ref));                                  \
   }
 
 // sequences that repeat a position are no permutation: they keep the index-wise

@@ -67,9 +67,6 @@ public:
 
     constexpr inline auto evaluate()noexcept;
 
-    // the two overloads below write every entry, so a new result need not be zeroed first
-    static constexpr bool evaluate_writes_all{true};
-
     /// s*otimes(a,b), otimes(a,b)*s and otimes(a,b)/s go straight into the result.
     template<typename _Result, typename U = data_type_LHS, std::enable_if_t<is_scaled_product_v<U, data_type_RHS, _Operator, _Result&>> * = nullptr>
     constexpr inline auto evaluate(_Result & __result)noexcept{
@@ -102,6 +99,11 @@ private:
     _LHS _lhs;
     _RHS _rhs;
 };
+
+// only the scaled-product evaluate is known to write every entry, so only then skip the zero fill
+template<typename _LHS, typename _RHS, typename _Operator, typename _Result>
+struct evaluate_writes_all<tensor_binary_expression_wrapper<_LHS, _RHS, _Operator>, _Result, void>
+    : std::bool_constant<is_scaled_product_v<std::decay_t<_LHS>, std::decay_t<_RHS>, _Operator, _Result>> {};
 
 } // NAMESPACE DETAIL
 
