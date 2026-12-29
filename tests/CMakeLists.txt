@@ -57,3 +57,11 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_G
 endif()
 
 add_tmech_test(tmech_spectral_numerical_test spectral_numerical.cpp)
+
+add_tmech_test(tmech_eigen_no_nonfinite_check_test eigen_no_nonfinite_check.cpp)
+target_compile_definitions(tmech_eigen_no_nonfinite_check_test PRIVATE TMECH_EIGEN_NO_NONFINITE_CHECK)
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    add_tmech_test(tmech_eigen_fast_math_test eigen_fast_math.cpp)
+    target_compile_options(tmech_eigen_fast_math_test PRIVATE -O3 -ffast-math)
+endif()

@@ -85,6 +85,7 @@ public:
     constexpr inline auto sort_eigenvalues(int sortType, bool isRotation) noexcept;
 
   protected:
+    static inline bool finite_entry(value_type value) noexcept;
     constexpr inline bool nonfinite_input() noexcept;
     static constexpr inline bool close(value_type a, value_type b) noexcept;
     static constexpr inline auto dot(value_type const *const lhs,

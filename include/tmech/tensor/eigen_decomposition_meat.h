@@ -233,15 +233,40 @@ eigen_decomposition_base<_Tensor, _Derived>::evaluate_eigenbasis() noexcept {
   }
 }
 
+// std::isfinite is folded to true under -ffinite-math-only, so test the exponent bits there.
+template <typename _Tensor, typename _Derived>
+inline bool eigen_decomposition_base<_Tensor, _Derived>::finite_entry(
+    value_type const value) noexcept {
+#if defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__
+  if constexpr (std::is_same_v<value_type, float>) {
+    std::uint32_t bits;
+    std::memcpy(&bits, &value, sizeof(bits));
+    return (bits & 0x7f800000u) != 0x7f800000u;
+  } else if constexpr (std::is_same_v<value_type, double>) {
+    std::uint64_t bits;
+    std::memcpy(&bits, &value, sizeof(bits));
+    return (bits & 0x7ff0000000000000u) != 0x7ff0000000000000u;
+  } else {
+    return std::isfinite(value);
+  }
+#else
+  return std::isfinite(value);
+#endif
+}
+
 // A non-finite entry anywhere gives NaN eigenpairs: the solvers' comparisons (std::max,
 // off2 > 0, convergence tests) would drop a NaN and return finite values.
+// TMECH_EIGEN_NO_NONFINITE_CHECK removes the check; define it for the whole program.
 template <typename _Tensor, typename _Derived>
 constexpr inline bool
 eigen_decomposition_base<_Tensor, _Derived>::nonfinite_input() noexcept {
+#ifdef TMECH_EIGEN_NO_NONFINITE_CHECK
+  return false;
+#else
   bool finite{true};
   for (size_type i{0}; i < Dim; ++i)
     for (size_type j{0}; j < Dim; ++j)
-      finite = finite && std::isfinite(_data(i, j));
+      finite = finite && finite_entry(_data(i, j));
   if (finite)
     return false;
   constexpr value_type nan{std::numeric_limits<value_type>::quiet_NaN()};
@@ -250,6 +275,7 @@ eigen_decomposition_base<_Tensor, _Derived>::nonfinite_input() noexcept {
     _eigvectors[i].fill(nan);
   }
   return true;
+#endif
 }
 
 // --- Static helpers ---
@@ -259,6 +285,11 @@ eigen_decomposition_base<_Tensor, _Derived>::nonfinite_input() noexcept {
 template <typename _Tensor, typename _Derived>
 constexpr inline bool eigen_decomposition_base<_Tensor, _Derived>::close(
     value_type const a, value_type const b) noexcept {
+#if defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__
+  // A NaN may compare as close here and would merge into a finite identity eigenbasis.
+  if (!finite_entry(a) || !finite_entry(b))
+    return false;
+#endif
   const auto tol{std::sqrt(std::numeric_limits<value_type>::epsilon())};
   return std::fabs(a - b) <= tol * std::max(std::fabs(a), std::fabs(b));
 }

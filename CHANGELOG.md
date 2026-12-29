@@ -13,7 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The 3D solver dropped a NaN off-diagonal entry and returned finite eigenpairs,
   and the closed-form 2D and 3D paths ignored the lower triangle; isotropic tensor functions, their
   derivatives and `polar_decomposition` built on it are now NaN as well. Results
-  for finite input are unchanged.
+  for finite input are unchanged. The check costs about 1-3 ns (33-43
+  instructions) per 3D decomposition and also works under `-ffast-math` /
+  `-ffinite-math-only` for `float` and `double`. Defining
+  `TMECH_EIGEN_NO_NONFINITE_CHECK` removes it; NaN or infinite input then can give
+  wrong finite eigenvalues.
 - `cof` and `adj` of a 1x1 tensor return 1 instead of `1/a`
   ([#53](https://github.com/petlenz/tmech/issues/53)).
 - The scalar LU solver no longer crashes g++ 14 with an internal compiler error;
