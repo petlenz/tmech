@@ -146,12 +146,12 @@ private:
                 __r[n] = s*__b[n];
             }
         }else{
-            // otimesu: r = a^T E b, t_kj = a_ik E_ij; otimesl: r = b^T E^T a, t_lj = a_il E_ij
+            // t = aᵀ E, t_pj = a_ip E_ij; otimesu: r = t b; otimesl: r = bᵀ Eᵀ a, r_kl = t_lj b_jk
             _Value t[Size]{};
             for(size_type i{0}; i<Dim; ++i){
-                for(size_type k{0}; k<Dim; ++k){
+                for(size_type p{0}; p<Dim; ++p){
                     for(size_type j{0}; j<Dim; ++j){
-                        t[k*Dim+j] += __a[i*Dim+k]*__e[i*Dim+j];
+                        t[p*Dim+j] += __a[i*Dim+p]*__e[i*Dim+j];
                     }
                 }
             }

@@ -1035,6 +1035,34 @@ constexpr bool contracts_outer_product_v =
     static_assert(!contracts_outer_product_v<decltype(tmech::dcontract(        \
                       C, tmech::otimesu(a, b)))>);                             \
     static_assert(!contracts_outer_product_v<decltype(tmech::dcontract(X1, E))>); \
+    {                                                                          \
+      /* other sequence pairs and outer products keep the general path */      \
+      using S12 = tmech::sequence<1, 2>;                                       \
+      using S21 = tmech::sequence<2, 1>;                                       \
+      using S34 = tmech::sequence<3, 4>;                                       \
+      using S43 = tmech::sequence<4, 3>;                                       \
+      const auto Y = tmech::outer_product<S21, S34>(a, b);                     \
+      const tmech::tensor<ValueType, Dim, 3> c3 =                              \
+          tmech::randn<ValueType, Dim, 3>();                                   \
+      const tmech::tensor<ValueType, Dim, 1> c1 =                              \
+          tmech::randn<ValueType, Dim, 1>();                                   \
+      static_assert(!contracts_outer_product_v<decltype(                       \
+                        tmech::inner_product<S43, S12>(tmech::otimes(a, b), E))>); \
+      static_assert(!contracts_outer_product_v<decltype(                       \
+                        tmech::inner_product<S34, S21>(tmech::otimesu(a, b), E))>); \
+      static_assert(!contracts_outer_product_v<decltype(                       \
+                        tmech::inner_product<S12, S12>(tmech::otimes(a, b), E))>); \
+      static_assert(!contracts_outer_product_v<decltype(tmech::dcontract(Y, E))>); \
+      static_assert(!contracts_outer_product_v<decltype(                       \
+                        tmech::dcontract(tmech::otimes(c3, c1), E))>);         \
+      static_assert(contracts_outer_product_v<decltype(                        \
+                        tmech::dcontract(tmech::otimes(a, b), E + E))>);       \
+      EXPECT_TRUE(near(T2(tmech::inner_product<S43, S12>(tmech::otimes(a, b), E)), \
+                       T2(tmech::inner_product<S43, S12>(X1, E))));            \
+      EXPECT_TRUE(near(T2(tmech::dcontract(Y, E)), T2(tmech::dcontract(T4(Y), E)))); \
+      EXPECT_TRUE(near(T2(tmech::dcontract(tmech::otimes(c3, c1), E)),         \
+                       T2(tmech::dcontract(T4(tmech::otimes(c3, c1)), E))));   \
+    }                                                                          \
     EXPECT_TRUE(near(T2(tmech::dcontract(tmech::otimes(a, b), E)),             \
                      T2(tmech::dcontract(X1, E))));                            \
     EXPECT_TRUE(near(T2(tmech::dcontract(tmech::otimesu(a, b), E)),            \
@@ -1090,6 +1118,43 @@ constexpr bool contracts_outer_product_v =
       p = C;                                                                   \
       p = tmech::eval(tmech::dcontract(p, tmech::otimes(a, b)));               \
       EXPECT_TRUE(near(p, T4(tmech::dcontract(C, X1))));                       \
+      p = C;                                                                   \
+      p = tmech::dcontract(tmech::otimes(a, b), p);                            \
+      EXPECT_TRUE(near(p, T4(tmech::dcontract(X1, C))));                       \
+      p = C;                                                                   \
+      p = tmech::dcontract(p, tmech::otimes(a, b));                            \
+      EXPECT_TRUE(near(p, T4(tmech::dcontract(C, X1))));                       \
+      /* the target as both a factor and the other operand */                 \
+      const auto aliased = [&](auto const &f) {                                \
+        T2 x = E;                                                              \
+        x = f(x);                                                              \
+        return x;                                                              \
+      };                                                                       \
+      EXPECT_TRUE(near(aliased([&](T2 const &x) { return tmech::dcontract(tmech::otimesu(x, b), x); }), \
+                       T2(tmech::dcontract(T4(tmech::otimesu(E, b)), E))));    \
+      EXPECT_TRUE(near(aliased([&](T2 const &x) { return tmech::dcontract(tmech::otimesl(a, x), x); }), \
+                       T2(tmech::dcontract(T4(tmech::otimesl(a, E)), E))));    \
+      EXPECT_TRUE(near(aliased([&](T2 const &x) { return tmech::dcontract(x, tmech::otimesu(x, b)); }), \
+                       T2(tmech::dcontract(E, T4(tmech::otimesu(E, b))))));    \
+      EXPECT_TRUE(near(aliased([&](T2 const &x) { return tmech::dcontract(x, tmech::otimesl(a, x)); }), \
+                       T2(tmech::dcontract(E, T4(tmech::otimesl(a, E))))));    \
+      EXPECT_TRUE(near(aliased([&](T2 const &x) { return tmech::dcontract(tmech::otimes(x, x), x); }), \
+                       T2(tmech::dcontract(T4(tmech::otimes(E, E)), E))));     \
+    }                                                                          \
+    {                                                                          \
+      /* lazy factors are held by value: the expression outlives them */       \
+      const auto make = [&]() {                                                \
+        return tmech::dcontract(tmech::otimesu(a + b, ValueType(2) * b), E - a); \
+      };                                                                       \
+      const auto make4 = [&]() {                                               \
+        return tmech::dcontract(C + C, tmech::otimes(a + b, ValueType(2) * b)); \
+      };                                                                       \
+      const auto expr = make();                                                \
+      const auto expr4 = make4();                                              \
+      const T2 f = a + b;                                                      \
+      const T2 g = ValueType(2) * b;                                           \
+      EXPECT_TRUE(near(T2(expr), T2(tmech::dcontract(T4(tmech::otimesu(f, g)), T2(E - a))))); \
+      EXPECT_TRUE(near(T4(expr4), T4(tmech::dcontract(T4(C + C), T4(tmech::otimes(f, g)))))); \
     }                                                                          \
   }
 
