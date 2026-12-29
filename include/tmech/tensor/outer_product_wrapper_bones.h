@@ -35,6 +35,16 @@ inline constexpr bool is_eye_v = false;
 template <typename _T, std::size_t _Dim, std::size_t _Rank>
 inline constexpr bool is_eye_v<eye<_T, _Dim, _Rank>> = true;
 
+// Which scaled products go direct. gcc keeps tensor operands on the element-wise
+// path, which it unrolls into faster code here; only pairs of identities go direct.
+#if defined(__GNUC__) && !defined(__clang__)
+template <typename _LHS, typename _RHS>
+inline constexpr bool outer_product_scales_direct_v = is_eye_v<_LHS> && is_eye_v<_RHS>;
+#else
+template <typename _LHS, typename _RHS>
+inline constexpr bool outer_product_scales_direct_v = true;
+#endif
+
 // The bare product stores a(i)*b(j) as it is.
 struct outer_product_unscaled {
     template <typename _Value>
@@ -99,7 +109,8 @@ public:
     }
 
     /// As evaluate / evaluate_compound, with __scale applied to every a(i)*b(j).
-    template<typename _Op = void, typename _Result, typename _Scale, std::enable_if_t<outer_product_is_flat_v<_Result, data_type_LHS, data_type_RHS, sequence_lhs, sequence_rhs>> * = nullptr>
+    template<typename _Op = void, typename _Result, typename _Scale, typename _Left = data_type_LHS, std::enable_if_t<outer_product_scales_direct_v<_Left, data_type_RHS>
+             && outer_product_is_flat_v<_Result, _Left, data_type_RHS, sequence_lhs, sequence_rhs>> * = nullptr>
     constexpr inline auto evaluate_scaled(_Result & __result, _Scale const __scale)noexcept{
         evaluate_flat<_Op>(__result, __scale);
     }

@@ -1113,8 +1113,6 @@ template <typename T, std::size_t Dim> inline auto well_conditioned_defgrad() {
         times.raw_data()[i] = ref.raw_data()[i] * s;                           \
         divided.raw_data()[i] = ref.raw_data()[i] / s;                         \
       }                                                                        \
-      static_assert(tmech::detail::evaluate_writes_all<                        \
-                    decltype(s * product), T4 &>::value);                      \
       res = s * product;                                                       \
       EXPECT_TRUE(almost_equal_tensor_scaled(res, times));                     \
       res = product * s;                                                       \
@@ -1174,6 +1172,8 @@ template <typename T, std::size_t Dim> inline auto well_conditioned_defgrad() {
         }                                                                      \
       }                                                                        \
     }                                                                          \
+    static_assert(tmech::detail::evaluate_writes_all<                          \
+                  decltype(s * tmech::otimes(I, I)), T4 &>::value);            \
     check(tmech::otimes(I, I), ref_i);                                         \
     check(tmech::otimesu(I, I), ref_iu);                                       \
     check(tmech::otimesl(I, I), ref_il);                                       \

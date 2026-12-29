@@ -27,7 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([#44](https://github.com/petlenz/tmech/issues/44)).
 - Scaled outer products `s * otimes*(a, b)`, `otimes*(a, b) * s` and
   `otimes*(a, b) / s` write straight into the result in `=`, construction, `+=` and
-  `-=`, and so does every product of two `eye` operands. The elasticity split
+  `-=`, and so does every product of two `eye` operands. With gcc only scaled
+  products of two `eye` operands do; scaled tensor operands keep the element-wise
+  path. The elasticity split
   `C = l*otimes(I,I); C += m*otimesu(I,I); C += m*otimesl(I,I);` is 2 to 4 times
   faster with clang 18 and unchanged with g++ 13
   ([#69](https://github.com/petlenz/tmech/issues/69)).
