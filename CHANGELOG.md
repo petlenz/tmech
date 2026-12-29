@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The scalar LU solver no longer crashes g++ 14 with an internal compiler error;
   CI now also builds with g++ 14
   ([#57](https://github.com/petlenz/tmech/issues/57)).
-- The `double_contraction` example builds with `-Wall -Wextra -Werror` (it had an unused variable).
+- The `double_contraction` example and the spectral test build with `-Wall -Wextra -Werror`
+  (an unused variable and a dangling `else` warning).
 ### Added
 - Stencil-size template parameter for `num_diff_central` and
   `num_diff_sym_central`: `2` (default, `O(h²)`) or an odd `2k+1` (`O(h^2k)`),
