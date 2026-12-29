@@ -384,6 +384,10 @@ using has_direct_access_t = decltype(std::declval<const Type&>().direct_access(s
 template<typename Type, typename Op, typename Result>
 using has_evaluate_compound = decltype(std::declval<Type&>().template evaluate_compound<Op>(std::declval<Result>()));
 
+// Detects expr.evaluate_scaled(result, scale), the direct path of a scaled product.
+template<typename Type, typename Result, typename Scale>
+using has_evaluate_scaled = decltype(std::declval<Type&>().evaluate_scaled(std::declval<Result>(), std::declval<Scale>()));
+
 // True when expr.evaluate(result) exists and writes every entry of result
 // (expr declares evaluate_writes_all), so the result needs no zero fill first.
 template<typename Type, typename Result, typename = void>

@@ -1095,6 +1095,108 @@ template <typename T, std::size_t Dim> inline auto well_conditioned_defgrad() {
     EXPECT_TRUE(almost_equal_tensor_scaled(ua_res, ua));                       \
   }
 
+// s*otimes*(a,b), otimes*(a,b)*s and otimes*(a,b)/s against explicit loops in =,
+// construction, += and -=, plus the same with identity operands
+#define scaled_otimes_family(ValueType, Dim)                                   \
+  TEST(gtest, scaled_otimes_family_##ValueType##_##Dim) {                      \
+    using T2 = tmech::tensor<ValueType, Dim, 2>;                               \
+    using T4 = tmech::tensor<ValueType, Dim, 4>;                               \
+    T2 a, b;                                                                   \
+    T4 c, res;                                                                 \
+    a = tmech::randn<ValueType, Dim, 2>();                                     \
+    b = tmech::randn<ValueType, Dim, 2>();                                     \
+    c = tmech::randn<ValueType, Dim, 4>();                                     \
+    const ValueType s(1.5);                                                    \
+    auto check = [&](auto const &product, T4 const &ref) {                     \
+      T4 times, divided;                                                       \
+      for (std::size_t i{0}; i < T4::size(); ++i) {                            \
+        times.raw_data()[i] = ref.raw_data()[i] * s;                           \
+        divided.raw_data()[i] = ref.raw_data()[i] / s;                         \
+      }                                                                        \
+      static_assert(tmech::detail::evaluate_writes_all<                        \
+                    decltype(s * product), T4 &>::value);                      \
+      res = s * product;                                                       \
+      EXPECT_TRUE(almost_equal_tensor_scaled(res, times));                     \
+      res = product * s;                                                       \
+      EXPECT_TRUE(almost_equal_tensor_scaled(res, times));                     \
+      res = product / s;                                                       \
+      EXPECT_TRUE(almost_equal_tensor_scaled(res, divided));                   \
+      const T4 constructed = s * product;                                      \
+      EXPECT_TRUE(almost_equal_tensor_scaled(constructed, times));             \
+      const T4 evaluated{tmech::eval(product / s)};                            \
+      EXPECT_TRUE(almost_equal_tensor_scaled(evaluated, divided));             \
+      res = c;                                                                 \
+      res += s * product;                                                      \
+      EXPECT_TRUE(almost_equal_tensor_scaled(res, T4(c + times)));             \
+      res = c;                                                                 \
+      res += product / s;                                                      \
+      EXPECT_TRUE(almost_equal_tensor_scaled(res, T4(c + divided)));           \
+      res = c;                                                                 \
+      res -= product * s;                                                      \
+      EXPECT_TRUE(almost_equal_tensor_scaled(res, T4(c - times)));             \
+      std::array<ValueType, Dim * Dim * Dim * Dim> storage{};                  \
+      tmech::adaptor<ValueType, Dim, 4, tmech::full<Dim>> view(storage.data());\
+      view = s * product;                                                      \
+      EXPECT_TRUE(almost_equal_tensor_scaled(T4(view), times));                \
+    };                                                                         \
+    const tmech::eye<ValueType, Dim, 2> I{};                                   \
+    T2 one;                                                                    \
+    one = I;                                                                   \
+    for (auto const &[x, y] : {std::pair<T2, T2>{a, b}, {one, one}}) {         \
+      T4 ref, ref_u, ref_l;                                                    \
+      for (std::size_t i{0}; i < Dim; ++i) {                                   \
+        for (std::size_t j{0}; j < Dim; ++j) {                                 \
+          for (std::size_t k{0}; k < Dim; ++k) {                               \
+            for (std::size_t l{0}; l < Dim; ++l) {                             \
+              ref(i, j, k, l) = x(i, j) * y(k, l);                             \
+              ref_u(i, j, k, l) = x(i, k) * y(j, l);                           \
+              ref_l(i, j, k, l) = x(i, l) * y(j, k);                           \
+            }                                                                  \
+          }                                                                    \
+        }                                                                      \
+      }                                                                        \
+      check(tmech::otimes(x, y), ref);                                         \
+      check(tmech::otimesu(x, y), ref_u);                                      \
+      check(tmech::otimesl(x, y), ref_l);                                      \
+    }                                                                          \
+    T4 ref_i, ref_iu, ref_il, split;                                           \
+    for (std::size_t i{0}; i < Dim; ++i) {                                     \
+      for (std::size_t j{0}; j < Dim; ++j) {                                   \
+        for (std::size_t k{0}; k < Dim; ++k) {                                 \
+          for (std::size_t l{0}; l < Dim; ++l) {                               \
+            ref_i(i, j, k, l) = one(i, j) * one(k, l);                         \
+            ref_iu(i, j, k, l) = one(i, k) * one(j, l);                        \
+            ref_il(i, j, k, l) = one(i, l) * one(j, k);                        \
+            split(i, j, k, l) =                                                \
+                ref_i(i, j, k, l) * s +                                        \
+                (ref_iu(i, j, k, l) + ref_il(i, j, k, l)) * s;                 \
+          }                                                                    \
+        }                                                                      \
+      }                                                                        \
+    }                                                                          \
+    check(tmech::otimes(I, I), ref_i);                                         \
+    check(tmech::otimesu(I, I), ref_iu);                                       \
+    check(tmech::otimesl(I, I), ref_il);                                       \
+    res = tmech::otimesu(I, I);                                                \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, ref_iu));                      \
+    res = s * tmech::otimes(I, I);                                             \
+    res += s * tmech::otimesu(I, I);                                           \
+    res += s * tmech::otimesl(I, I);                                           \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, split));                       \
+    /* above the unroll limit for Dim 3 */                                     \
+    using T6 = tmech::tensor<ValueType, Dim, 6>;                               \
+    const tmech::eye<ValueType, Dim, 4> I4{};                                  \
+    T6 big, big_ref;                                                           \
+    for (std::size_t i{0}; i < T4::size(); ++i) {                              \
+      for (std::size_t j{0}; j < T2::size(); ++j) {                            \
+        big_ref.raw_data()[i * T2::size() + j] =                               \
+            T4(I4).raw_data()[i] * one.raw_data()[j] * s;                      \
+      }                                                                        \
+    }                                                                          \
+    big = s * tmech::otimes(I4, I);                                            \
+    EXPECT_TRUE(almost_equal_tensor_scaled(big, big_ref));                     \
+  }
+
 // sequences that repeat a position are no permutation: they keep the index-wise
 // path, here o(i,j,k,l) = a(i,j) * b(j,k) as before
 #define outer_product_repeated_index(ValueType, Dim)                           \
@@ -2956,6 +3058,19 @@ otimes_family(complexd, 3);
 otimes_family(complexf, 1);
 otimes_family(complexf, 2);
 otimes_family(complexf, 3);
+
+scaled_otimes_family(double, 1);
+scaled_otimes_family(double, 2);
+scaled_otimes_family(double, 3);
+scaled_otimes_family(float, 1);
+scaled_otimes_family(float, 2);
+scaled_otimes_family(float, 3);
+scaled_otimes_family(complexd, 1);
+scaled_otimes_family(complexd, 2);
+scaled_otimes_family(complexd, 3);
+scaled_otimes_family(complexf, 1);
+scaled_otimes_family(complexf, 2);
+scaled_otimes_family(complexf, 3);
 
 outer_product_repeated_index(double, 1);
 outer_product_repeated_index(double, 2);

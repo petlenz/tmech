@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   differ from before in the last digit. Index sequences that are not a permutation
   of the result's indices keep the old path
   ([#44](https://github.com/petlenz/tmech/issues/44)).
+- Scaled outer products `s * otimes*(a, b)`, `otimes*(a, b) * s` and
+  `otimes*(a, b) / s` write straight into the result in `=`, construction, `+=` and
+  `-=`, and so does every product of two `eye` operands. The elasticity split
+  `C = l*otimes(I,I); C += m*otimesu(I,I); C += m*otimesl(I,I);` is 2 to 4 times
+  faster with clang 18 and unchanged with g++ 13
+  ([#69](https://github.com/petlenz/tmech/issues/69)).
 - `adaptor<..., full<Dim>> = inv(A)`, `cof(A)` and `adj(A)` now compile and give the
   tensor results.
 

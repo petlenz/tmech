@@ -28,10 +28,25 @@ constexpr inline bool outer_product_is_permutation(sequence<_PosLHS...>, sequenc
     return true;
 }
 
-// True when both operands allow flat reads, the sequences are a permutation of the
+// The identity has no flat storage, but a product of two identities is known at compile time.
+template <typename _Type>
+inline constexpr bool is_eye_v = false;
+
+template <typename _T, std::size_t _Dim, std::size_t _Rank>
+inline constexpr bool is_eye_v<eye<_T, _Dim, _Rank>> = true;
+
+// The bare product stores a(i)*b(j) as it is.
+struct outer_product_unscaled {
+    template <typename _Value>
+    constexpr inline auto operator()(_Value const __value)const noexcept{
+        return __value;
+    }
+};
+
+// True when both operands allow flat reads (or both are identities), the sequences are a permutation of the
 // result's indices and the result exposes flat storage to write into.
 template <typename _Result, typename _LHS, typename _RHS, typename _SeqLHS, typename _SeqRHS>
-inline constexpr bool outer_product_is_flat_v = is_direct_assignable_v<_LHS> && is_direct_assignable_v<_RHS>
+inline constexpr bool outer_product_is_flat_v = ((is_direct_assignable_v<_LHS> && is_direct_assignable_v<_RHS>) || (is_eye_v<_LHS> && is_eye_v<_RHS>))
         && outer_product_is_permutation<_LHS::rank() + _RHS::rank()>(_SeqLHS(), _SeqRHS())
         && ::tmech_detail::is_detected<has_raw_data, _Result&>::value;
 
@@ -74,18 +89,24 @@ public:
     /// Writes the product straight into the flat storage of the result.
     template<typename _Result, std::enable_if_t<outer_product_is_flat_v<_Result, data_type_LHS, data_type_RHS, sequence_lhs, sequence_rhs>> * = nullptr>
     constexpr inline auto evaluate(_Result & __result)noexcept{
-        evaluate_flat<void>(__result);
+        evaluate_flat<void>(__result, outer_product_unscaled{});
     }
 
     /// Applies result = _Op::apply(result, product) in place, used by tensor::operator+= and -=.
     template<typename _Op, typename _Result, std::enable_if_t<outer_product_is_flat_v<_Result, data_type_LHS, data_type_RHS, sequence_lhs, sequence_rhs>> * = nullptr>
     constexpr inline auto evaluate_compound(_Result & __result)noexcept{
-        evaluate_flat<_Op>(__result);
+        evaluate_flat<_Op>(__result, outer_product_unscaled{});
+    }
+
+    /// As evaluate / evaluate_compound, with __scale applied to every a(i)*b(j).
+    template<typename _Op = void, typename _Result, typename _Scale, std::enable_if_t<outer_product_is_flat_v<_Result, data_type_LHS, data_type_RHS, sequence_lhs, sequence_rhs>> * = nullptr>
+    constexpr inline auto evaluate_scaled(_Result & __result, _Scale const __scale)noexcept{
+        evaluate_flat<_Op>(__result, __scale);
     }
 
 private:
-    template<typename _Op, typename _Result>
-    constexpr inline auto evaluate_flat(_Result & __result)noexcept;
+    template<typename _Op, typename _Result, typename _Scale>
+    constexpr inline auto evaluate_flat(_Result & __result, _Scale const __scale)noexcept;
 
     _LHS lhs;
     _RHS rhs;

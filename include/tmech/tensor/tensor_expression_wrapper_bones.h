@@ -10,6 +10,31 @@
 
 namespace detail {
 
+template<typename _Type>
+struct is_scalar_wrapper : std::false_type {};
+
+template<typename _T>
+struct is_scalar_wrapper<scalar<_T>> : std::true_type {};
+
+// value*s or value/s, in the operand order of the element-wise expression
+template<typename _Operator, typename _Scalar>
+struct scale_by {
+    _Scalar factor;
+    template<typename _Value>
+    constexpr inline auto operator()(_Value const __value)const noexcept{
+        return _Operator::apply(__value, factor);
+    }
+};
+
+// True when the expression is a product with flat operands, scaled by a scalar.
+template<typename _LHS, typename _RHS, typename _Operator, typename _Result, bool = is_scalar_wrapper<_RHS>::value
+         && (std::is_same_v<_Operator, operator_mul> || std::is_same_v<_Operator, operator_div>)>
+inline constexpr bool is_scaled_product_v = false;
+
+template<typename _LHS, typename _RHS, typename _Operator, typename _Result>
+inline constexpr bool is_scaled_product_v<_LHS, _RHS, _Operator, _Result, true>
+        = ::tmech_detail::is_detected<has_evaluate_scaled, _LHS, _Result, scale_by<_Operator, typename _RHS::value_type>>::value;
+
 /**
 * @class Binary tensor expression wrapper
 * @brief
@@ -41,6 +66,21 @@ public:
     static constexpr inline auto dimension()noexcept;
 
     constexpr inline auto evaluate()noexcept;
+
+    // the two overloads below write every entry, so a new result need not be zeroed first
+    static constexpr bool evaluate_writes_all{true};
+
+    /// s*otimes(a,b), otimes(a,b)*s and otimes(a,b)/s go straight into the result.
+    template<typename _Result, typename U = data_type_LHS, std::enable_if_t<is_scaled_product_v<U, data_type_RHS, _Operator, _Result&>> * = nullptr>
+    constexpr inline auto evaluate(_Result & __result)noexcept{
+        const_cast<U&>(_lhs).evaluate_scaled(__result, scale_by<_Operator, typename data_type_RHS::value_type>{_rhs()});
+    }
+
+    /// The same, applied as result = _Op::apply(result, product) by tensor::operator+= and -=.
+    template<typename _Op, typename _Result, typename U = data_type_LHS, std::enable_if_t<is_scaled_product_v<U, data_type_RHS, _Operator, _Result&>> * = nullptr>
+    constexpr inline auto evaluate_compound(_Result & __result)noexcept{
+        const_cast<U&>(_lhs).template evaluate_scaled<_Op>(__result, scale_by<_Operator, typename data_type_RHS::value_type>{_rhs()});
+    }
 
     template <typename U = data_type_LHS, typename V = data_type_RHS,
               std::enable_if_t<::tmech_detail::is_detected_v<has_direct_access_t, U>
