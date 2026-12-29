@@ -8,6 +8,8 @@
 #ifndef OUTER_PRODUCT_CONTRACTION_H
 #define OUTER_PRODUCT_CONTRACTION_H
 
+#include <functional>
+
 namespace detail {
 
 // Which outer product of two rank-2 tensors a type is: 1 otimes (a_ij b_kl),
@@ -81,26 +83,16 @@ private:
     template<typename _Value, int _Kind, std::size_t _RankOther, typename _Result, typename _A, typename _B, typename _E>
     static constexpr inline auto evaluate_lhs(_Result * __r, _A const* __a, _B const* __b, _E const* __e)noexcept{
         if constexpr (_RankOther == 4){
-            // r_ijkl = a_ij (b_mn C_mnkl); C is read before r is written
-            _Value t[Size]{};
-            for(size_type m{0}; m<Size; ++m){
-                for(size_type n{0}; n<Size; ++n){
-                    t[n] += __b[m]*__e[m*Size+n];
-                }
-            }
-            for(size_type m{0}; m<Size; ++m){
-                for(size_type n{0}; n<Size; ++n){
-                    __r[m*Size+n] = __a[m]*t[n];
-                }
-            }
+            // r_ijkl = a_ij t_kl, t = b:C; C is read before r is written
+            _Value t[Size];
+            gemm<1, Size, Size>(__b, __e, t);
+            outer<_Value>(__r, __a, t);
         }else if constexpr (_Kind == 1){
-            // r_ij = a_ij (b_kl E_kl)
-            _Value s{0};
+            // r = a (b:E); element n only reads a_n, so r may alias a
+            _Value s[1];
+            gemm<1, Size, 1>(__b, __e, s);
             for(size_type n{0}; n<Size; ++n){
-                s += __b[n]*__e[n];
-            }
-            for(size_type n{0}; n<Size; ++n){
-                __r[n] = __a[n]*s;
+                __r[n] = __a[n]*s[0];
             }
         }else{
             // otimesu: r = a E b^T, t_kj = E_kl b_jl; otimesl: r = a E^T b^T, t_lj = E_kl b_jk
@@ -124,26 +116,16 @@ private:
     template<typename _Value, int _Kind, std::size_t _RankOther, typename _Result, typename _E, typename _A, typename _B>
     static constexpr inline auto evaluate_rhs(_Result * __r, _E const* __e, _A const* __a, _B const* __b)noexcept{
         if constexpr (_RankOther == 4){
-            // r_ijkl = (C_ijmn a_mn) b_kl; C is read before r is written
-            _Value t[Size]{};
-            for(size_type m{0}; m<Size; ++m){
-                for(size_type n{0}; n<Size; ++n){
-                    t[m] += __e[m*Size+n]*__a[n];
-                }
-            }
-            for(size_type m{0}; m<Size; ++m){
-                for(size_type n{0}; n<Size; ++n){
-                    __r[m*Size+n] = t[m]*__b[n];
-                }
-            }
+            // r_ijkl = t_ij b_kl, t = C:a; C is read before r is written
+            _Value t[Size];
+            gemm<Size, Size, 1>(__e, __a, t);
+            outer<_Value>(__r, t, __b);
         }else if constexpr (_Kind == 1){
-            // r_kl = (E_ij a_ij) b_kl
-            _Value s{0};
+            // r = (E:a) b; element n only reads b_n, so r may alias b
+            _Value s[1];
+            gemm<1, Size, 1>(__e, __a, s);
             for(size_type n{0}; n<Size; ++n){
-                s += __e[n]*__a[n];
-            }
-            for(size_type n{0}; n<Size; ++n){
-                __r[n] = s*__b[n];
+                __r[n] = s[0]*__b[n];
             }
         }else{
             // t = aᵀ E, t_pj = a_ip E_ij; otimesu: r = t b; otimesl: r = bᵀ Eᵀ a, r_kl = t_lj b_jk
@@ -171,6 +153,36 @@ private:
                     __r[n] = r[n];
                 }
             }
+        }
+    }
+
+    // The rank-4 results and the otimes:E, E:otimes dot products go through the gemm
+    // kernels; the rank-2 products of otimesu and otimesl use loops: measured faster for each.
+    template<size_type _Rows, size_type _Inner, size_type _Columns, typename _X, typename _Y, typename _Z>
+    static constexpr inline auto gemm(_X const* __x, _Y const* __y, _Z * __z)noexcept{
+        gemm_wrapper<_X, _Y, _Z, _Rows, _Inner, _Inner, _Columns>::evaluate(__x, __y, __z);
+    }
+
+    // r_ijkl = x_ij y_kl, row by row as y scaled by x_ij.
+    template<typename _Value, typename _Result, typename _X, typename _Y>
+    static inline auto outer(_Result * __r, _X const* __x, _Y const* __y)noexcept{
+        // a rank-4 result overlaps a rank-2 operand only through an adaptor: then go through a local
+        const std::less<void const*> less;
+        const auto overlaps{[&](auto const* __z){
+            return less(static_cast<void const*>(__r), static_cast<void const*>(__z + Size))
+                && less(static_cast<void const*>(__z), static_cast<void const*>(__r + Size*Size));}};
+        const auto product{[&](auto * __out){
+            for(size_type m{0}; m<Size; ++m){
+                gemm<Size, 1, 1>(__y, __x + m, __out + m*Size);
+            }}};
+        if(overlaps(__x) || overlaps(__y)){
+            tensor<_Value, Dim, 4> r;
+            product(r.raw_data());
+            for(size_type n{0}; n<Size*Size; ++n){
+                __r[n] = r.raw_data()[n];
+            }
+        }else{
+            product(__r);
         }
     }
 
