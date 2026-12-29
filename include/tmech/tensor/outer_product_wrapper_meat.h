@@ -148,6 +148,15 @@ constexpr inline auto outer_product_constants(_Value * const __result, _Scale co
     (outer_product_store<_Op>(__result[K], __scale(_Constants::value[K])), ...);
 }
 
+// The loop form of outer_product_constants. __restrict: the result does not overlap
+// the table, so clang needs no runtime overlap check and folds the 0/1 entries.
+template <typename _Op, typename _Constants, typename _Value, typename _Scale>
+constexpr inline auto outer_product_table(_Value * __restrict const __result, _Scale const __scale)noexcept{
+    for(std::size_t k{0}; k<_Constants::size; ++k){
+        outer_product_store<_Op>(__result[k], __scale(_Constants::value[k]));
+    }
+}
+
 template <typename _LHS, typename _RHS, typename _SequenceLHS, typename _SequenceRHS>
 template<typename _Op, typename _Result, typename _Scale>
 constexpr inline auto outer_product_wrapper<_LHS, _RHS, _SequenceLHS, _SequenceRHS>::evaluate_flat(_Result & __result, _Scale const __scale)noexcept{
@@ -159,6 +168,14 @@ constexpr inline auto outer_product_wrapper<_LHS, _RHS, _SequenceLHS, _SequenceR
         if constexpr (eyes::size <= TMECH_MAX_LOOP_UNROLL_SIZE){
             // unrolled, so gcc treats the entries as constants; clang is faster with the loop
             outer_product_constants<_Op, eyes>(result, __scale, std::make_index_sequence<eyes::size>{});
+            return;
+        }
+#endif
+#if defined(__clang__)
+        // a bare copy stays on the loop below: with __restrict clang makes it a memcpy
+        // call, slower than its inline stores with AVX2
+        if constexpr (!std::is_void_v<_Op> || !std::is_same_v<_Scale, outer_product_unscaled>){
+            outer_product_table<_Op, eyes>(result, __scale);
             return;
         }
 #endif

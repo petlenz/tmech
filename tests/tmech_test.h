@@ -1185,8 +1185,25 @@ template <typename T, std::size_t Dim> inline auto well_conditioned_defgrad() {
     check(tmech::otimes(I, I), ref_i);                                         \
     check(tmech::otimesu(I, I), ref_iu);                                       \
     check(tmech::otimesl(I, I), ref_il);                                       \
-    res = tmech::otimesu(I, I);                                                \
-    EXPECT_TRUE(bit_identical(res, ref_iu));                                   \
+    /* bare products of eyes in =, += and -= */                                \
+    auto check_bare = [&](auto const &product, T4 const &ref) {                \
+      res = product;                                                           \
+      EXPECT_TRUE(bit_identical(res, ref));                                    \
+      T4 sum, diff;                                                            \
+      for (std::size_t i{0}; i < T4::size(); ++i) {                            \
+        sum.raw_data()[i] = c.raw_data()[i] + ref.raw_data()[i];               \
+        diff.raw_data()[i] = c.raw_data()[i] - ref.raw_data()[i];              \
+      }                                                                        \
+      res = c;                                                                 \
+      res += product;                                                          \
+      EXPECT_TRUE(bit_identical(res, sum));                                    \
+      res = c;                                                                 \
+      res -= product;                                                          \
+      EXPECT_TRUE(bit_identical(res, diff));                                   \
+    };                                                                         \
+    check_bare(tmech::otimes(I, I), ref_i);                                    \
+    check_bare(tmech::otimesu(I, I), ref_iu);                                  \
+    check_bare(tmech::otimesl(I, I), ref_il);                                  \
     res = s * tmech::otimes(I, I);                                             \
     res += s * tmech::otimesu(I, I);                                           \
     res += s * tmech::otimesl(I, I);                                           \

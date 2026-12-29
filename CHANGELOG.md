@@ -33,6 +33,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `C = l*otimes(I,I); C += m*otimesu(I,I); C += m*otimesl(I,I);` is 2 to 4 times
   faster with clang 18 and unchanged with g++ 13
   ([#69](https://github.com/petlenz/tmech/issues/69)).
+- With clang, scaled products of two `eye` operands and `+=` / `-=` of them no longer
+  check at run time whether the result overlaps the table of identity entries. At
+  `-march=native` the elasticity split becomes straight-line code with the 0/1
+  entries folded: 122 instead of 187 instructions (506 instead of 552 at `-O3`).
+  Its run time stays within noise; values are bit-identical
+  ([#69](https://github.com/petlenz/tmech/issues/69)).
 - `adaptor<..., full<Dim>> = inv(A)`, `cof(A)` and `adj(A)` now compile and give the
   tensor results.
 
