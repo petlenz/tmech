@@ -2,6 +2,7 @@
 #define TST_GTEST_H
 
 #include "gtest/gtest.h"
+#include <array>
 #include <algorithm>
 #include <cmath>
 #include <complex>
@@ -998,6 +999,35 @@ struct contracts_outer_product<tmech::detail::inner_product_wrapper<LHS, RHS, Se
 template <typename Expression>
 constexpr bool contracts_outer_product_v =
     contracts_outer_product<std::decay_t<Expression>>::value;
+
+// gemm_wrapper with one inner index, (Rows x 1)(1 x Cols), is the outer product of a
+// column and a row: every one of the Rows*Cols entries is written.
+template <typename LHS, typename RHS, typename Result, std::size_t Rows, std::size_t Cols>
+void check_gemm_column_times_row() {
+  std::array<LHS, Rows> lhs;
+  std::array<RHS, Cols> rhs;
+  std::array<Result, Rows * Cols> result;
+  for (std::size_t i{0}; i < Rows; ++i) lhs[i] = LHS(0.5) * static_cast<LHS>(i + 1);
+  for (std::size_t j{0}; j < Cols; ++j) rhs[j] = static_cast<RHS>(j) - RHS(1.25);
+  result.fill(Result(-7));
+  tmech::detail::gemm_wrapper<LHS, RHS, Result, Rows, 1, 1, Cols>::evaluate(
+      lhs.data(), rhs.data(), result.data());
+  for (std::size_t i{0}; i < Rows; ++i)
+    for (std::size_t j{0}; j < Cols; ++j)
+      EXPECT_EQ(result[i * Cols + j], Result(lhs[i] * rhs[j]))
+          << Rows << "x1 * 1x" << Cols << " at (" << i << "," << j << ")";
+}
+
+TEST(gtest, gemm_wrapper_column_times_row) {
+  check_gemm_column_times_row<double, double, double, 9, 9>();
+  check_gemm_column_times_row<double, double, double, 3, 3>();
+  check_gemm_column_times_row<double, double, double, 1, 4>();
+  check_gemm_column_times_row<double, double, double, 5, 2>();
+  check_gemm_column_times_row<double, double, double, 2, 7>();
+  check_gemm_column_times_row<float, float, float, 9, 9>();
+  check_gemm_column_times_row<float, float, float, 3, 5>();
+  check_gemm_column_times_row<float, double, double, 4, 3>();
+}
 
 // A double contraction with otimes, otimesu or otimesl skips the rank-4 tensor; it
 // matches the contraction with the evaluated outer product, also for lazy operands,

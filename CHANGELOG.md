@@ -30,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ([#67](https://github.com/petlenz/tmech/issues/67)).
 
 ### Fixed
+- `detail::gemm_wrapper` with one inner index (`R x 1` times `1 x C`, the outer
+  product of a column and a row) writes all `R*C` entries, scalar and xsimd; it set
+  only the first `R`, with wrong values. No tensor expression of 1.3.0 reached it
+  ([#70](https://github.com/petlenz/tmech/pull/70)).
 - `cof` and `adj` of a 1x1 tensor return 1 instead of `1/a`
   ([#53](https://github.com/petlenz/tmech/issues/53)).
 - The scalar LU solver no longer crashes g++ 14 with an internal compiler error;
