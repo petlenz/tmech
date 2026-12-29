@@ -8,6 +8,8 @@
 #ifndef OUTER_PRODUCT_CONTRACTION_H
 #define OUTER_PRODUCT_CONTRACTION_H
 
+#include <functional>
+
 namespace detail {
 
 // Which outer product of two rank-2 tensors a type is: 1 otimes (a_ij b_kl),
@@ -81,42 +83,24 @@ private:
     template<typename _Value, int _Kind, std::size_t _RankOther, typename _Result, typename _A, typename _B, typename _E>
     static constexpr inline auto evaluate_lhs(_Result * __r, _A const* __a, _B const* __b, _E const* __e)noexcept{
         if constexpr (_RankOther == 4){
-            // r_ijkl = a_ij (b_mn C_mnkl); C is read before r is written
-            _Value t[Size]{};
-            for(size_type m{0}; m<Size; ++m){
-                for(size_type n{0}; n<Size; ++n){
-                    t[n] += __b[m]*__e[m*Size+n];
-                }
-            }
-            for(size_type m{0}; m<Size; ++m){
-                for(size_type n{0}; n<Size; ++n){
-                    __r[m*Size+n] = __a[m]*t[n];
-                }
-            }
+            // r_ijkl = a_ij t_kl, t = b:C
+            _Value t[Size];
+            gemm<1, Size, Size>(__b, __e, t);
+            outer<_Value>(__r, __a, t);
         }else if constexpr (_Kind == 1){
-            // r_ij = a_ij (b_kl E_kl)
-            _Value s{0};
+            // r = a (b:E)
+            _Value s[1];
+            gemm<1, Size, 1>(__b, __e, s);
+            // a scaling, not a product: element n only reads a_n, so r may alias a
             for(size_type n{0}; n<Size; ++n){
-                s += __b[n]*__e[n];
+                __r[n] = __a[n]*s[0];
             }
-            for(size_type n{0}; n<Size; ++n){
-                __r[n] = __a[n]*s;
-            }
+        }else if constexpr (_Kind == 2){
+            // r = a E bᵀ
+            product_u<_Value, false>(__r, __a, __b, __e);
         }else{
-            // otimesu: r = a E b^T, t_kj = E_kl b_jl; otimesl: r = a E^T b^T, t_lj = E_kl b_jk
-            _Value t[Size]{};
-            for(size_type k{0}; k<Dim; ++k){
-                for(size_type l{0}; l<Dim; ++l){
-                    for(size_type j{0}; j<Dim; ++j){
-                        if constexpr (_Kind == 2){
-                            t[k*Dim+j] += __e[k*Dim+l]*__b[j*Dim+l];
-                        }else{
-                            t[l*Dim+j] += __e[k*Dim+l]*__b[j*Dim+k];
-                        }
-                    }
-                }
-            }
-            multiply_ab<_Value>(__r, __a, t);
+            // r = a Eᵀ bᵀ = (b E aᵀ)ᵀ
+            product_u<_Value, true>(__r, __b, __a, __e);
         }
     }
 
@@ -124,69 +108,86 @@ private:
     template<typename _Value, int _Kind, std::size_t _RankOther, typename _Result, typename _E, typename _A, typename _B>
     static constexpr inline auto evaluate_rhs(_Result * __r, _E const* __e, _A const* __a, _B const* __b)noexcept{
         if constexpr (_RankOther == 4){
-            // r_ijkl = (C_ijmn a_mn) b_kl; C is read before r is written
-            _Value t[Size]{};
-            for(size_type m{0}; m<Size; ++m){
-                for(size_type n{0}; n<Size; ++n){
-                    t[m] += __e[m*Size+n]*__a[n];
-                }
-            }
-            for(size_type m{0}; m<Size; ++m){
-                for(size_type n{0}; n<Size; ++n){
-                    __r[m*Size+n] = t[m]*__b[n];
-                }
-            }
+            // r_ijkl = t_ij b_kl, t = C:a
+            _Value t[Size];
+            gemm<Size, Size, 1>(__e, __a, t);
+            outer<_Value>(__r, t, __b);
         }else if constexpr (_Kind == 1){
-            // r_kl = (E_ij a_ij) b_kl
-            _Value s{0};
+            // r = (E:a) b
+            _Value s[1];
+            gemm<1, Size, 1>(__e, __a, s);
+            // a scaling, not a product: element n only reads b_n, so r may alias b
             for(size_type n{0}; n<Size; ++n){
-                s += __e[n]*__a[n];
-            }
-            for(size_type n{0}; n<Size; ++n){
-                __r[n] = s*__b[n];
+                __r[n] = __b[n]*s[0];
             }
         }else{
-            // otimesu: r = a^T E b, t_kj = a_ik E_ij; otimesl: r = b^T E^T a, t_lj = a_il E_ij
-            _Value t[Size]{};
-            for(size_type i{0}; i<Dim; ++i){
-                for(size_type k{0}; k<Dim; ++k){
-                    for(size_type j{0}; j<Dim; ++j){
-                        t[k*Dim+j] += __a[i*Dim+k]*__e[i*Dim+j];
-                    }
-                }
-            }
-            if constexpr (_Kind == 2){
-                multiply_ab<_Value>(__r, t, __b);
-            }else{
-                // r_kl = t_lj b_jk
-                _Value r[Size]{};
-                for(size_type l{0}; l<Dim; ++l){
-                    for(size_type j{0}; j<Dim; ++j){
-                        for(size_type k{0}; k<Dim; ++k){
-                            r[k*Dim+l] += t[l*Dim+j]*__b[j*Dim+k];
-                        }
-                    }
-                }
-                for(size_type n{0}; n<Size; ++n){
-                    __r[n] = r[n];
-                }
+            // otimesu: r = aᵀ E b; otimesl: r = bᵀ Eᵀ a = (aᵀ E b)ᵀ
+            _Value at[Size], t[Size];
+            transpose(at, __a);
+            gemm<Dim, Dim, Dim>(at, __e, t);
+            store<_Value, _Kind == 3>(__r, [&](auto * __out){gemm<Dim, Dim, Dim>(t, __b, __out);});
+        }
+    }
+
+    // r = x E yᵀ, or its transpose
+    template<typename _Value, bool _Transposed, typename _Result, typename _X, typename _Y, typename _E>
+    static constexpr inline auto product_u(_Result * __r, _X const* __x, _Y const* __y, _E const* __e)noexcept{
+        _Value yt[Size], t[Size];
+        transpose(yt, __y);
+        gemm<Dim, Dim, Dim>(__e, yt, t);
+        store<_Value, _Transposed>(__r, [&](auto * __out){gemm<Dim, Dim, Dim>(__x, t, __out);});
+    }
+
+    template<size_type _Rows, size_type _Inner, size_type _Columns, typename _X, typename _Y, typename _Z>
+    static constexpr inline auto gemm(_X const* __x, _Y const* __y, _Z * __z)noexcept{
+        gemm_wrapper<_X, _Y, _Z, _Rows, _Inner, _Inner, _Columns>::evaluate(__x, __y, __z);
+    }
+
+    template<typename _X, typename _Y>
+    static constexpr inline auto transpose(_X * __xt, _Y const* __y)noexcept{
+        for(size_type i{0}; i<Dim; ++i){
+            for(size_type j{0}; j<Dim; ++j){
+                __xt[j*Dim+i] = __y[i*Dim+j];
             }
         }
     }
 
-    // r = x y for Dim x Dim matrices, through a local so that r may alias x or y.
-    template<typename _Value, typename _Result, typename _X, typename _Y>
-    static constexpr inline auto multiply_ab(_Result * __r, _X const* __x, _Y const* __y)noexcept{
-        _Value r[Size]{};
-        for(size_type i{0}; i<Dim; ++i){
-            for(size_type k{0}; k<Dim; ++k){
-                for(size_type j{0}; j<Dim; ++j){
-                    r[i*Dim+j] += __x[i*Dim+k]*__y[k*Dim+j];
-                }
+    // The kernels take restrict pointers and r may alias an operand, so the last product
+    // of a rank-2 result goes through a local (measured as fast as an overlap check),
+    // copied to r as it is or transposed.
+    template<typename _Value, bool _Transposed, typename _Result, typename _Product>
+    static constexpr inline auto store(_Result * __r, _Product && __product)noexcept{
+        _Value r[Size];
+        __product(r);
+        if constexpr (_Transposed){
+            transpose(__r, r);
+        }else{
+            for(size_type n{0}; n<Size; ++n){
+                __r[n] = r[n];
             }
         }
-        for(size_type n{0}; n<Size; ++n){
-            __r[n] = r[n];
+    }
+
+    // r_ijkl = x_ij y_kl, row by row as y scaled by x_ij.
+    template<typename _Value, typename _Result, typename _X, typename _Y>
+    static inline auto outer(_Result * __r, _X const* __x, _Y const* __y)noexcept{
+        // a rank-4 result overlaps a rank-2 operand only through an adaptor: then go through a local
+        const std::less<void const*> less;
+        const auto overlaps{[&](auto const* __z){
+            return less(static_cast<void const*>(__r), static_cast<void const*>(__z + Size))
+                && less(static_cast<void const*>(__z), static_cast<void const*>(__r + Size*Size));}};
+        const auto product{[&](auto * __out){
+            for(size_type m{0}; m<Size; ++m){
+                gemm<Size, 1, 1>(__y, __x + m, __out + m*Size);
+            }}};
+        if(overlaps(__x) || overlaps(__y)){
+            tensor<_Value, Dim, 4> r;
+            product(r.raw_data());
+            for(size_type n{0}; n<Size*Size; ++n){
+                __r[n] = r.raw_data()[n];
+            }
+        }else{
+            product(__r);
         }
     }
 };
