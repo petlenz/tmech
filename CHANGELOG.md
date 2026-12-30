@@ -7,41 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-- Stencil-size template parameter for `num_diff_central` and
-  `num_diff_sym_central`: `2` (default, `O(h²)`) or an odd `2k+1` (`O(h^2k)`),
-  e.g. `num_diff_central<void, 5>(f, x)`. The default step depends on the size:
-  unchanged for two points, `1e-3` for 5 and `5e-3` for 7
-  ([#27](https://github.com/petlenz/tmech/issues/27)).
-
-### Changed
-- `otimes`, `otimesu`, `otimesl` and `outer_product` of operands with flat storage
-  (tensors, `full` adaptors, element-wise expressions of them) write straight into the
-  result in `=`, construction, `+=` and `-=`, instead of evaluating index by index:
-  `o += otimes(a, b)` for 3D rank-2 tensors takes 170 instead of 326 instructions with
-  g++-13 and 95 instead of 365 with clang (`-O3 -march=znver3`). Results are
-  bit-identical for plain and element-wise operands; lazy operands such as `a*b` or
-  `pow(a, 3)` now give exactly the result of evaluating the operand first, which can
-  differ from before in the last digit. Index sequences that are not a permutation
-  of the result's indices keep the old path
-  ([#44](https://github.com/petlenz/tmech/issues/44)).
-- Scaled outer products `s * otimes*(a, b)`, `otimes*(a, b) * s` and
-  `otimes*(a, b) / s` write straight into the result in `=`, construction, `+=` and
-  `-=`, and so does every product of two `eye` operands. With gcc only scaled
-  products of two `eye` operands do; scaled tensor operands keep the element-wise
-  path. The elasticity split
-  `C = l*otimes(I,I); C += m*otimesu(I,I); C += m*otimesl(I,I);` is 2 to 4 times
-  faster with clang 18 and unchanged with g++ 13
-  ([#69](https://github.com/petlenz/tmech/issues/69)).
-- `adaptor<..., full<Dim>> = inv(A)`, `cof(A)` and `adj(A)` now compile and give the
-  tensor results.
-
 ### Fixed
 - `cof` and `adj` of a 1x1 tensor return 1 instead of `1/a`
   ([#53](https://github.com/petlenz/tmech/issues/53)).
 - The scalar LU solver no longer crashes g++ 14 with an internal compiler error;
   CI now also builds with g++ 14
   ([#57](https://github.com/petlenz/tmech/issues/57)).
+### Added
+- Stencil-size template parameter for `num_diff_central` and
+  `num_diff_sym_central`: `2` (default, `O(h²)`) or an odd `2k+1` (`O(h^2k)`),
+  e.g. `num_diff_central<void, 5>(f, x)`. The default step depends on the size:
+  unchanged for two points, `1e-3` for 5 and `5e-3` for 7
+  ([#27](https://github.com/petlenz/tmech/issues/27)).
 
 ## [1.3.0] - 2026-12-22
 
