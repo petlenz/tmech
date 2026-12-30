@@ -7,27 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-- Stencil-size template parameter for `num_diff_central` and
-  `num_diff_sym_central`: `2` (default, `O(h²)`) or an odd `2k+1` (`O(h^2k)`),
-  e.g. `num_diff_central<void, 5>(f, x)`. The default step depends on the size:
-  unchanged for two points, `1e-3` for 5 and `5e-3` for 7
-  ([#27](https://github.com/petlenz/tmech/issues/27)).
-
-### Changed
-- `dcontract`, `ddcontract`, `inner_product`, `operator*` and `dot` no longer keep
-  copies of plain operands, and keep the result only when it is read element-wise
-  (`+=`, `-=`, inside an expression); results above `TMECH_CONTRACTION_STACK_LIMIT`
-  (16 KiB) are then held on the heap. `o += ddcontract(A, B)` for 3D rank-8 tensors
-  needs 1.6 KB of stack instead of 158 KB at `-O3` and 2 KB instead of 473 KB at
-  `-O0`; results are bit-identical ([#45](https://github.com/petlenz/tmech/issues/45)).
-
 ### Fixed
 - `cof` and `adj` of a 1x1 tensor return 1 instead of `1/a`
   ([#53](https://github.com/petlenz/tmech/issues/53)).
 - The scalar LU solver no longer crashes g++ 14 with an internal compiler error;
   CI now also builds with g++ 14
   ([#57](https://github.com/petlenz/tmech/issues/57)).
+### Added
+- Stencil-size template parameter for `num_diff_central` and
+  `num_diff_sym_central`: `2` (default, `O(h²)`) or an odd `2k+1` (`O(h^2k)`),
+  e.g. `num_diff_central<void, 5>(f, x)`. The default step depends on the size:
+  unchanged for two points, `1e-3` for 5 and `5e-3` for 7
+  ([#27](https://github.com/petlenz/tmech/issues/27)).
 
 ## [1.3.0] - 2026-12-22
 
