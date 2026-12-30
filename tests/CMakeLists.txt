@@ -50,6 +50,13 @@ elseif(CMAKE_CXX_COMPILER_ID MATCHES "MSVC")
     target_compile_options(tmech_test PRIVATE /WX /bigobj)
 endif()
 
+add_tmech_test(tmech_fast_math_test try_inv_fast_math.cpp)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(tmech_fast_math_test PRIVATE -ffast-math)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "MSVC")
+    target_compile_options(tmech_fast_math_test PRIVATE /fp:fast /bigobj)
+endif()
+
 # GCC 15 at -O3 with FMA (e.g. -march=x86-64-v3, the Ubuntu 26.04 default)
 # miscompiles complex 2x2 loops in this TU under FP contraction plus SLP.
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 15)
@@ -57,10 +64,3 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_G
 endif()
 
 add_tmech_test(tmech_spectral_numerical_test spectral_numerical.cpp)
-
-add_tmech_test(tmech_fast_math_test try_inv_fast_math.cpp)
-if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-    target_compile_options(tmech_fast_math_test PRIVATE -ffast-math)
-elseif(CMAKE_CXX_COMPILER_ID MATCHES "MSVC")
-    target_compile_options(tmech_fast_math_test PRIVATE /fp:fast /bigobj)
-endif()
