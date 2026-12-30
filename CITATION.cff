@@ -12,8 +12,6 @@ type: software
 authors:
   - given-names: Peter
     family-names: Lenz
-    email: peterlenz89.pl@gmail.com
-    affiliation: "Continental Reifen Deutschland GmbH"
     orcid: "https://orcid.org/0000-0001-8041-9538"
 license: BSD-3-Clause
 repository-code: "https://github.com/petlenz/tmech"

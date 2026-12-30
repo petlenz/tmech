@@ -10,10 +10,6 @@ tags:
 authors:
   - name: Peter Lenz
     orcid: 0000-0001-8041-9538
-    affiliation: 1
-affiliations:
-  - name: Continental Reifen Deutschland GmbH
-    index: 1
 date: 2 March 2026
 bibliography: paper.bib
 ---
