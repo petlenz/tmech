@@ -108,7 +108,7 @@ inline std::optional<Value> isotropic_cluster_series([[maybe_unused]] Function c
         using traits = isotropic_series_traits<Function>;
         const Value center{points[0]/Value(2) + points[count-1]/Value(2)};
         const Value scale{traits::template scale<Value>(function, center)};
-        if(!(scale > Value(0)) || !std::isfinite(scale)) return std::nullopt;
+        if(!(scale > Value(0)) || !finite_value(scale)) return std::nullopt;
         const Value radius{std::max(std::abs((points[0]-center)/scale),
                                     std::abs((points[count-1]-center)/scale))};
         if(!(radius <= traits::template radius<Value>(function))) return std::nullopt;
@@ -160,7 +160,7 @@ inline Value isotropic_unit_gauss_legendre(Integrand const& integrand) {
 // functions may vary across many decades on an interval near zero.
 template <typename Value>
 inline bool isotropic_slow_variation(Value a, Value middle, Value b, Value tolerance) {
-    if(!std::isfinite(a) || !std::isfinite(middle) || !std::isfinite(b)) return false;
+    if(!finite_value(a) || !finite_value(middle) || !finite_value(b)) return false;
     const Value magnitude{std::max(std::abs(a), std::max(std::abs(middle), std::abs(b)))};
     return std::max(a, std::max(middle, b)) - std::min(a, std::min(middle, b)) <= tolerance*magnitude;
 }
@@ -292,14 +292,14 @@ struct isotropic_series_traits<detail::exp> {
     template <typename T>
     static T normalized_derivative(detail::exp const&, T x, std::size_t order){
         T coefficient{std::exp(x)};
-        if(std::isfinite(coefficient)){
+        if(detail::finite_value(coefficient)){
             for(std::size_t n{2}; n<=order; ++n) coefficient /= static_cast<T>(n);
             return coefficient;
         }
         // Split the exponential before normalizing, so exp(x) may overflow
         // while exp(x)/order! still has a finite result.
         T left{std::exp(x/T(2))}, right{left};
-        if(std::isfinite(left)){
+        if(detail::finite_value(left)){
             for(std::size_t n{2}; n<=order; ++n){
                 if(left > right) left /= static_cast<T>(n);
                 else right /= static_cast<T>(n);
@@ -336,8 +336,8 @@ struct isotropic_divided_difference_traits<detail::exp>
         if(a == b) return function.derivative(a);
         const Value span{b-a};
         const Value endpoint{std::exp(b)};
-        if(std::isfinite(endpoint)) return endpoint*(-std::expm1(-span)/span);
-        if(std::isfinite(span)) return std::exp(b - std::log(span))*(-std::expm1(-span));
+        if(detail::finite_value(endpoint)) return endpoint*(-std::expm1(-span)/span);
+        if(detail::finite_value(span)) return std::exp(b - std::log(span))*(-std::expm1(-span));
         return endpoint;
     }
 };

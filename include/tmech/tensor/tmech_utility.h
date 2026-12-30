@@ -331,6 +331,27 @@ template <std::size_t ... _Idx> struct sequence {
 
 namespace detail {
 
+// std::isfinite that still works under -ffinite-math-only, where the compiler may fold
+// std::isfinite or a bit test of a value: the bits of a float or double go through a volatile.
+template <typename T>
+inline bool finite_value(T const& value) noexcept {
+#if defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__
+  if constexpr (std::is_same_v<T, float> || std::is_same_v<T, double>) {
+    using bits_type = std::conditional_t<sizeof(T) == 4, std::uint32_t, std::uint64_t>;
+    constexpr int mantissa{std::numeric_limits<T>::digits - 1};
+    constexpr bits_type exponent{static_cast<bits_type>(~bits_type{0} >> 1 >> mantissa << mantissa)};
+    bits_type bits;
+    std::memcpy(&bits, &value, sizeof(bits));
+    volatile bits_type const opaque{bits};
+    return (opaque & exponent) != exponent;
+  } else {
+    return std::isfinite(value);
+  }
+#else
+  return std::isfinite(value);
+#endif
+}
+
 template <typename T, std::size_t Size, bool Enable>
 struct get_tensor_array_type;
 

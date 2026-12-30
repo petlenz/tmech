@@ -85,7 +85,6 @@ public:
     constexpr inline auto sort_eigenvalues(int sortType, bool isRotation) noexcept;
 
   protected:
-    static inline bool finite_entry(value_type const *value) noexcept;
     static inline void fill_nan(value_type *data, size_type size) noexcept;
     inline bool nonfinite_input() noexcept;
     static constexpr inline bool close(value_type a, value_type b) noexcept;
