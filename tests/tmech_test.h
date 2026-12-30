@@ -1188,6 +1188,117 @@ TEST(gtest, gemm_wrapper_column_times_row) {
     }                                                                          \
   }
 
+// Eager reference for A:B, by loops over evaluated operands (rank 4 or 2 each).
+template <typename T, std::size_t Dim, std::size_t RankA, std::size_t RankB>
+tmech::tensor<T, Dim, RankA + RankB - 4>
+loop_dcontract(tmech::tensor<T, Dim, RankA> const &A,
+               tmech::tensor<T, Dim, RankB> const &B) {
+  constexpr std::size_t outer_a{RankA == 4 ? Dim * Dim : 1};
+  constexpr std::size_t outer_b{RankB == 4 ? Dim * Dim : 1};
+  tmech::tensor<T, Dim, RankA + RankB - 4> R;
+  for (std::size_t i{0}; i < outer_a; ++i)
+    for (std::size_t j{0}; j < outer_b; ++j) {
+      T sum{0};
+      for (std::size_t k{0}; k < Dim * Dim; ++k)
+        sum += A.raw_data()[i * Dim * Dim + k] * B.raw_data()[k * outer_b + j];
+      R.raw_data()[i * outer_b + j] = sum;
+    }
+  return R;
+}
+
+// A contraction with a lazy operand (rank 4 or 2) evaluates it once into a temporary;
+// the values match the contraction of the evaluated operands, also in chains,
+// +=, -= and when the target appears inside the lazy operand.
+#define contraction_lazy_operand(ValueType, Dim, Tol)                          \
+  TEST(gtest, contraction_lazy_operand_##ValueType##_##Dim) {                  \
+    using T2 = tmech::tensor<ValueType, Dim, 2>;                               \
+    using T4 = tmech::tensor<ValueType, Dim, 4>;                               \
+    const tmech::eye<ValueType, Dim, 2> I;                                     \
+    const T2 a = tmech::randn<ValueType, Dim, 2>();                            \
+    const T2 E = tmech::randn<ValueType, Dim, 2>();                            \
+    const T4 C = tmech::randn<ValueType, Dim, 4>();                            \
+    const T4 D = tmech::randn<ValueType, Dim, 4>();                            \
+    const auto near = [](auto const &x, auto const &y) {                       \
+      return almost_equal_tensor_scaled(x, y, Tol, 0.0);                       \
+    };                                                                         \
+    const ValueType half{ValueType(1) / ValueType(2)};                         \
+    const ValueType third{ValueType(1) / ValueType(3)};                        \
+    const auto P = half * (tmech::otimesu(I, I) + tmech::otimesl(I, I)) -      \
+                   third * tmech::otimes(I, I);                                \
+    const T4 Ps = P;                                                           \
+    const T4 S = C + D;                                                        \
+    const T2 s = E + a;                                                        \
+    const T4 PCP = loop_dcontract(loop_dcontract(Ps, C), Ps);                  \
+    EXPECT_TRUE(near(T4(tmech::dcontract(tmech::dcontract(P, C), P)), PCP));   \
+    EXPECT_TRUE(near(T4(tmech::dcontract(P, tmech::dcontract(C, P))), PCP));   \
+    EXPECT_TRUE(near(T4(tmech::dcontract(P, C)), loop_dcontract(Ps, C)));      \
+    EXPECT_TRUE(near(T4(tmech::dcontract(C, P)), loop_dcontract(C, Ps)));      \
+    EXPECT_TRUE(near(T2(tmech::dcontract(P, E)), loop_dcontract(Ps, E)));      \
+    EXPECT_TRUE(near(T2(tmech::dcontract(E, P)), loop_dcontract(E, Ps)));      \
+    EXPECT_TRUE(near(T4(tmech::dcontract(C + D, C)), loop_dcontract(S, C)));   \
+    EXPECT_TRUE(near(T4(tmech::dcontract(D, C + D)), loop_dcontract(D, S)));   \
+    EXPECT_TRUE(near(T4(tmech::dcontract(C + D, C + D)), loop_dcontract(S, S))); \
+    EXPECT_TRUE(near(T2(tmech::dcontract(C + D, E + a)), loop_dcontract(S, s))); \
+    EXPECT_TRUE(near(T2(tmech::dcontract(E + a, C + D)), loop_dcontract(s, S))); \
+    EXPECT_TRUE(near(T2(tmech::dcontract(C, tmech::dcontract(P, E))),          \
+                     loop_dcontract(C, loop_dcontract(Ps, E))));               \
+    EXPECT_TRUE(near(T2((E + a) * E), T2(s * E)));                             \
+    EXPECT_TRUE(near(T2(E * (E + a)), T2(E * s)));                             \
+    {                                                                          \
+      /* a lazy operand that holds a contraction, and a scaled transpose */    \
+      const T4 CD = loop_dcontract(C, D);                                      \
+      EXPECT_TRUE(near(T4(tmech::dcontract(C + tmech::dcontract(C, D), D)),    \
+                       loop_dcontract(T4(C + CD), D)));                        \
+      EXPECT_TRUE(near(T2(tmech::dcontract(ValueType(2) * tmech::trans(C), E)), \
+                       loop_dcontract(T4(ValueType(2) * tmech::trans(C)), E))); \
+    }                                                                          \
+    {                                                                          \
+      /* the target inside a lazy operand */                                   \
+      T4 p = C;                                                                \
+      p = tmech::dcontract(p + D, C);                                          \
+      EXPECT_TRUE(near(p, loop_dcontract(S, C)));                              \
+      p = C;                                                                   \
+      p = tmech::dcontract(D, p + D);                                          \
+      EXPECT_TRUE(near(p, loop_dcontract(D, S)));                              \
+      p = C;                                                                   \
+      p += tmech::dcontract(p + D, p);                                         \
+      EXPECT_TRUE(near(p, T4(C + loop_dcontract(S, C))));                      \
+      p = C;                                                                   \
+      p -= tmech::dcontract(p, p - D);                                         \
+      EXPECT_TRUE(near(p, T4(C - loop_dcontract(C, T4(C - D)))));              \
+      p = C;                                                                   \
+      p = tmech::dcontract(tmech::dcontract(P, p), P);                         \
+      EXPECT_TRUE(near(p, PCP));                                               \
+      p = C;                                                                   \
+      p = tmech::eval(tmech::dcontract(p + D, p));                             \
+      EXPECT_TRUE(near(p, loop_dcontract(S, C)));                              \
+      T2 o = E;                                                                \
+      o = tmech::dcontract(C + D, o + a);                                      \
+      EXPECT_TRUE(near(o, loop_dcontract(S, s)));                              \
+      o = E;                                                                   \
+      o += tmech::dcontract(o + a, C + D);                                     \
+      EXPECT_TRUE(near(o, T2(E + loop_dcontract(s, S))));                      \
+      o = E;                                                                   \
+      o = (o + a) * o;                                                         \
+      EXPECT_TRUE(near(o, T2(s * E)));                                         \
+    }                                                                          \
+    {                                                                          \
+      /* operands that need a basis change keep their path */                  \
+      using S12 = tmech::sequence<1, 2>;                                       \
+      using S21 = tmech::sequence<2, 1>;                                       \
+      EXPECT_TRUE(near(T4(tmech::inner_product<S12, S12>(C + D, C)),           \
+                       T4(tmech::inner_product<S12, S12>(S, C))));             \
+      EXPECT_TRUE(near(T4(tmech::inner_product<S21, S12>(C, P)),               \
+                       T4(tmech::inner_product<S21, S12>(C, Ps))));            \
+    }                                                                          \
+    {                                                                          \
+      /* lazy operands are held by value: the expression outlives them */      \
+      const auto make = [&]() { return tmech::dcontract(C + D, E - a); };      \
+      const auto expr = make();                                                \
+      EXPECT_TRUE(near(T2(expr), loop_dcontract(S, T2(E - a))));               \
+    }                                                                          \
+  }
+
 // Rank 8 in 3D: the contraction holds no copy of its plain operands, and its
 // result goes to the heap when read element-wise.
 TEST(gtest, contraction_large_result) {
@@ -3064,6 +3175,11 @@ contraction_outer_product(double, 2, 1e-14);
 contraction_outer_product(double, 3, 1e-14);
 contraction_outer_product(float, 3, 1e-5);
 contraction_outer_product(complexd, 3, 1e-14);
+contraction_lazy_operand(double, 1, 1e-14);
+contraction_lazy_operand(double, 2, 1e-14);
+contraction_lazy_operand(double, 3, 1e-14);
+contraction_lazy_operand(float, 3, 1e-5);
+contraction_lazy_operand(complexd, 3, 1e-14);
 
 outer_product2(double, 1);
 outer_product2(double, 2);

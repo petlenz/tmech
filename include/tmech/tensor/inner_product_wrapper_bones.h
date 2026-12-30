@@ -123,6 +123,9 @@ private:
     template<size_type _Size>
     static constexpr inline auto get_size()noexcept;
 
+    template<bool _BasisChange, typename _Basis, typename _Temp, typename _Tensor>
+    static constexpr inline auto to_temp(_Temp & __temp, _Tensor const& __tensor) noexcept;
+
 
 private:
     LHS _lhs;
