@@ -24,15 +24,19 @@ template <typename T> bool is_finite(T value) {
     return (opaque & exponent<T>) != exponent<T>;
 }
 
-// NaN, +inf and -inf.
+// NaN, +inf and -inf; long double converts the double values, whatever its layout.
 template <typename T> T nonfinite(std::size_t which) {
-    static volatile bits_t<T> const patterns[] = {
-        static_cast<bits_t<T>>(exponent<T> | bits_t<T>{1} << (std::numeric_limits<T>::digits - 2)),
-        exponent<T>, static_cast<bits_t<T>>(exponent<T> | ~magnitude<T>)};
-    const bits_t<T> bits{patterns[which]};
-    T value;
-    std::memcpy(&value, &bits, sizeof(bits));
-    return value;
+    if constexpr (std::is_same_v<T, long double>) {
+        return static_cast<long double>(nonfinite<double>(which));
+    } else {
+        static volatile bits_t<T> const patterns[] = {
+            static_cast<bits_t<T>>(exponent<T> | bits_t<T>{1} << (std::numeric_limits<T>::digits - 2)),
+            exponent<T>, static_cast<bits_t<T>>(exponent<T> | ~magnitude<T>)};
+        const bits_t<T> bits{patterns[which]};
+        T value;
+        std::memcpy(&value, &bits, sizeof(bits));
+        return value;
+    }
 }
 
 template <typename T> T opaque(T value) {
@@ -65,6 +69,16 @@ struct isotropic_series_traits<scaled_function> {
     template <typename T> static constexpr T radius(scaled_function const&) { return T(1); }
 };
 } // namespace tmech
+
+template <typename T> void check_finite_value() {
+    for (const T x : {T(0), T(1), -T(1), std::numeric_limits<T>::max(), std::numeric_limits<T>::lowest(),
+                      std::numeric_limits<T>::denorm_min()})
+        EXPECT_TRUE(tmech::detail::finite_value(opaque(x)));
+    for (std::size_t which = 0; which < 3; ++which) {
+        SCOPED_TRACE(names[which]);
+        EXPECT_FALSE(tmech::detail::finite_value(nonfinite<T>(which)));
+    }
+}
 
 template <typename T> void check_cluster_series() {
     const T points[]{opaque(T(0)), opaque(T(0.125)), opaque(T(0.25))};
@@ -104,6 +118,19 @@ template <typename T> void check_exp_overflow() {
     EXPECT_NEAR(std::log(coefficient), huge - std::lgamma(static_cast<T>(order) + T(1)), T(1e-2));
 }
 
+// exp(x) overflows, exp(x/2) does not: the split form, at orders known at compile time.
+template <typename T> void check_exp_split() {
+    const T x{opaque(std::numeric_limits<T>::max_exponent*std::log(T(2)) + T(0.25))};
+    const T second{tmech::isotropic_series_traits<tmech::isotropic_exp>::normalized_derivative(
+        tmech::isotropic_exp{}, x, 2)};
+    EXPECT_TRUE(is_finite(second));
+    EXPECT_NEAR(std::log(second), x - std::log(T(2)), T(1e-3));
+    const T fifth{tmech::isotropic_series_traits<tmech::isotropic_exp>::normalized_derivative(
+        tmech::isotropic_exp{}, x, 5)};
+    EXPECT_TRUE(is_finite(fifth));
+    EXPECT_NEAR(std::log(fifth), x - std::log(T(120)), T(1e-3));
+}
+
 template <typename T> void check_confluent_points() {
     for (std::size_t which = 0; which < 3; ++which) {
         SCOPED_TRACE(names[which]);
@@ -112,14 +139,22 @@ template <typename T> void check_confluent_points() {
     }
 }
 
+TEST(DividedDifferenceFastMath, FiniteValue) {
+    check_finite_value<double>();
+    check_finite_value<float>();
+    check_finite_value<long double>();
+}
+
 TEST(DividedDifferenceFastMath, ClusterSeriesRejectsNonfiniteScale) {
     check_cluster_series<double>();
     check_cluster_series<float>();
+    check_cluster_series<long double>();
 }
 
 TEST(DividedDifferenceFastMath, SlowVariationRejectsNonfiniteValues) {
     check_slow_variation<double>();
     check_slow_variation<float>();
+    check_slow_variation<long double>();
 }
 
 TEST(DividedDifferenceFastMath, ExpOverflowIsNormalized) {
@@ -127,7 +162,13 @@ TEST(DividedDifferenceFastMath, ExpOverflowIsNormalized) {
     check_exp_overflow<float>();
 }
 
+TEST(DividedDifferenceFastMath, ExpSplitAtConstantOrder) {
+    check_exp_split<double>();
+    check_exp_split<float>();
+}
+
 TEST(DividedDifferenceFastMath, ConfluentRejectsNonfinitePoints) {
     check_confluent_points<double>();
     check_confluent_points<float>();
+    check_confluent_points<long double>();
 }

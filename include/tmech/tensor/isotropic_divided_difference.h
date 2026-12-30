@@ -304,7 +304,9 @@ struct isotropic_series_traits<detail::exp> {
                 if(left > right) left /= static_cast<T>(n);
                 else right /= static_cast<T>(n);
             }
-            return left*right;
+            // Fast-math would multiply the factors before the divisions and overflow.
+            volatile T const opaque_left{left}, opaque_right{right};
+            return opaque_left*opaque_right;
         }
         return std::exp(x - std::lgamma(static_cast<T>(order) + T(1)));
     }
