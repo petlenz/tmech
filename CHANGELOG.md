@@ -7,38 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `cof` and `adj` of a 1x1 tensor return 1 instead of `1/a`
+  ([#53](https://github.com/petlenz/tmech/issues/53)).
+- The scalar LU solver no longer crashes g++ 14 with an internal compiler error;
+  CI now also builds with g++ 14
+  ([#57](https://github.com/petlenz/tmech/issues/57)).
 ### Added
 - Stencil-size template parameter for `num_diff_central` and
   `num_diff_sym_central`: `2` (default, `O(h²)`) or an odd `2k+1` (`O(h^2k)`),
   e.g. `num_diff_central<void, 5>(f, x)`. The default step depends on the size:
   unchanged for two points, `1e-3` for 5 and `5e-3` for 7
   ([#27](https://github.com/petlenz/tmech/issues/27)).
-
-### Changed
-- `dcontract`, `ddcontract`, `inner_product`, `operator*` and `dot` no longer keep
-  copies of plain operands, and keep the result only when it is read element-wise
-  (`+=`, `-=`, inside an expression); results above `TMECH_CONTRACTION_STACK_LIMIT`
-  (16 KiB) are then held on the heap. `o += ddcontract(A, B)` for 3D rank-8 tensors
-  needs 1.6 KB of stack instead of 158 KB at `-O3` and 2 KB instead of 473 KB at
-  `-O0`; results are bit-identical ([#45](https://github.com/petlenz/tmech/issues/45)).
-- `dcontract` with an outer product of two rank-2 tensors no longer builds the rank-4
-  tensor: `otimes(a,b):E` is `a (b:E)`, `E:otimes(a,b)` is `(E:a) b`, `otimesu(a,b):E`
-  is `a E bᵀ`, `otimesl(a,b):E` is `a Eᵀ bᵀ` (and `E:otimesu`, `E:otimesl` likewise),
-  and `C:otimes(a,b)`, `otimes(a,b):C` contract `C` with one factor only. In 3D
-  `dcontract(otimes(a,b), E)` takes 52 instead of 669 instructions (g++-13 -O3), the
-  same as a hand-written loop; values agree to 1e-14
-  ([#67](https://github.com/petlenz/tmech/issues/67)).
-
-### Fixed
-- `detail::gemm_wrapper` with one inner index (`R x 1` times `1 x C`, the outer
-  product of a column and a row) writes all `R*C` entries, scalar and xsimd; it set
-  only the first `R`, with wrong values. No tensor expression of 1.3.0 reached it
-  ([#70](https://github.com/petlenz/tmech/pull/70)).
-- `cof` and `adj` of a 1x1 tensor return 1 instead of `1/a`
-  ([#53](https://github.com/petlenz/tmech/issues/53)).
-- The scalar LU solver no longer crashes g++ 14 with an internal compiler error;
-  CI now also builds with g++ 14
-  ([#57](https://github.com/petlenz/tmech/issues/57)).
 
 ## [1.3.0] - 2026-12-22
 
