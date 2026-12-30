@@ -34,6 +34,10 @@ public:
 
     constexpr outer_product_wrapper(outer_product_wrapper const& __data)noexcept;
 
+    constexpr inline auto const& lhs_operand()const noexcept{return lhs;}
+
+    constexpr inline auto const& rhs_operand()const noexcept{return rhs;}
+
     template<typename ...Indicies>
     constexpr inline auto operator()(Indicies ... __indicies)const noexcept;
 
@@ -42,10 +46,6 @@ public:
     static constexpr inline auto rank()noexcept;
 
     constexpr inline auto evaluate()noexcept;
-
-    constexpr inline auto const& lhs_operand()const noexcept{return lhs;}
-
-    constexpr inline auto const& rhs_operand()const noexcept{return rhs;}
 
 private:
     _LHS lhs;
