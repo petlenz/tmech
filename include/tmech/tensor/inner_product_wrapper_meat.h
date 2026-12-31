@@ -94,14 +94,17 @@ template <typename _LHS, typename _RHS, typename _SequenceLHS, typename _Sequenc
 template<bool _BasisChange, typename _Basis, typename _Temp, typename _Tensor>
 constexpr inline auto inner_product_wrapper<_LHS, _RHS, _SequenceLHS, _SequenceRHS>::to_temp(_Temp & __temp, _Tensor const& __tensor) noexcept {
 #if defined(__GNUC__) && !defined(__clang__)
-    // change_basis_view always unrolls; g++ does not inline that for operands past the unroll
-    // limits, so those go through the tensor assignment, which then loops at run time.
-    constexpr bool unroll{should_unroll_loop<_Tensor::rank()-1, _Tensor::dimension(), tree_node_count_v<_Tensor>>};
-    if constexpr (!_BasisChange && !unroll){
-        __temp = __tensor;
-    }else
+    constexpr bool gcc{true};
+#else
+    constexpr bool gcc{false};
 #endif
-    {
+    // change_basis_view always unrolls. Past the unroll limits g++ does not inline that, and no
+    // compiler gains from it for operands read in storage order (sums); clang folds outer products.
+    constexpr bool unroll{should_unroll_loop<_Tensor::rank()-1, _Tensor::dimension(), tree_node_count_v<_Tensor>>};
+    constexpr bool loop{!unroll && (gcc || is_direct_assignable_v<_Tensor>)};
+    if constexpr (!_BasisChange && loop){
+        __temp = __tensor;
+    }else{
         __temp.template change_basis_view<_Basis>() = __tensor;
     }
 }

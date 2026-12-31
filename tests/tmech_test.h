@@ -1250,6 +1250,11 @@ loop_dcontract(tmech::tensor<T, Dim, RankA> const &A,
       EXPECT_TRUE(near(T4(tmech::dcontract(C, L)), loop_dcontract(C, Ls)));    \
       EXPECT_TRUE(near(T4(tmech::dcontract(L, tmech::dcontract(P, L))),        \
                        loop_dcontract(Ls, loop_dcontract(Ps, Ls))));           \
+      /* past the limit and holding a contraction, on either side */          \
+      const auto M = C + D + C + D + C + D + C + D + tmech::dcontract(C, D);   \
+      const T4 Ms = M;                                                         \
+      EXPECT_TRUE(near(T2(tmech::dcontract(M, E)), loop_dcontract(Ms, E)));    \
+      EXPECT_TRUE(near(T4(tmech::dcontract(D, M)), loop_dcontract(D, Ms)));    \
     }                                                                          \
     EXPECT_TRUE(near(T2((E + a) * E), T2(s * E)));                             \
     EXPECT_TRUE(near(T2(E * (E + a)), T2(E * s)));                             \
@@ -1307,6 +1312,32 @@ loop_dcontract(tmech::tensor<T, Dim, RankA> const &A,
       EXPECT_TRUE(near(T2(expr), loop_dcontract(S, T2(E - a))));               \
     }                                                                          \
   }
+
+// Operands with more than TMECH_MAX_LOOP_UNROLL_SIZE entries (rank 2 in 17D, rank 6 in 3D)
+// match the contraction of the evaluated operands, also with the target inside the operand.
+TEST(gtest, contraction_lazy_operand_large) {
+  using T2 = tmech::tensor<double, 17, 2>;
+  const T2 A = tmech::randn<double, 17, 2>();
+  const T2 B = tmech::randn<double, 17, 2>();
+  const T2 S = A + B;
+  const T2 R = A - B;
+  const auto near = [](auto const &x, auto const &y) {
+    return almost_equal_tensor_scaled(x, y, 1e-13, 0.0);
+  };
+  EXPECT_TRUE(near(T2((A + B) * (A - B)), T2(S * R)));
+  T2 o = A;
+  o = (o + B) * A;
+  EXPECT_TRUE(near(o, T2(S * A)));
+  using T6 = tmech::tensor<double, 3, 6>;
+  using T4 = tmech::tensor<double, 3, 4>;
+  using T23 = tmech::tensor<double, 3, 2>;
+  const T6 X = tmech::randn<double, 3, 6>();
+  const T6 Y = tmech::randn<double, 3, 6>();
+  const T23 E = tmech::randn<double, 3, 2>();
+  const T6 XY = X + Y;
+  EXPECT_TRUE(near(T4(tmech::dcontract(X + Y, E)), T4(tmech::dcontract(XY, E))));
+  EXPECT_TRUE(near(T4(tmech::dcontract(E, X - Y)), T4(tmech::dcontract(E, T6(X - Y)))));
+}
 
 // Rank 8 in 3D: the contraction holds no copy of its plain operands, and its
 // result goes to the heap when read element-wise.
