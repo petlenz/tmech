@@ -182,12 +182,14 @@ private:
         }
     }
 
-    // A member function, not a generic lambda: MSVC cannot deduce the gemm arguments
-    // inside the lambda.
+    // The kernel is named directly with typed row pointers: MSVC could not deduce the
+    // gemm arguments from the pointer sums.
     template<typename _Out, typename _X, typename _Y>
     static constexpr inline auto outer_rows(_Out * __out, _X const* __x, _Y const* __y)noexcept{
         for(size_type m{0}; m<Size; ++m){
-            gemm<Size, 1, 1>(__y, __x + m, __out + m*Size);
+            _X const* x_m{__x + m};
+            _Out * out_m{__out + m*Size};
+            gemm_wrapper<_Y, _X, _Out, Size, 1, 1, 1>::evaluate(__y, x_m, out_m);
         }
     }
 
