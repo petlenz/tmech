@@ -93,12 +93,16 @@ constexpr inline auto inner_product_wrapper<_LHS, _RHS, _SequenceLHS, _SequenceR
 template <typename _LHS, typename _RHS, typename _SequenceLHS, typename _SequenceRHS>
 template<bool _BasisChange, typename _Basis, typename _Temp, typename _Tensor>
 constexpr inline auto inner_product_wrapper<_LHS, _RHS, _SequenceLHS, _SequenceRHS>::to_temp(_Temp & __temp, _Tensor const& __tensor) noexcept {
-    // Without a basis change the operand goes through the tensor assignment, which reads a lazy
-    // expression entry by entry in storage order (or by batches) instead of through index tuples.
-    if constexpr (_BasisChange){
-        __temp.template change_basis_view<_Basis>() = __tensor;
-    }else{
+#if defined(__GNUC__) && !defined(__clang__)
+    // change_basis_view always unrolls; g++ does not inline that for operands past the unroll
+    // limits, so those go through the tensor assignment, which then loops at run time.
+    constexpr bool unroll{should_unroll_loop<_Tensor::rank()-1, _Tensor::dimension(), tree_node_count_v<_Tensor>>};
+    if constexpr (!_BasisChange && !unroll){
         __temp = __tensor;
+    }else
+#endif
+    {
+        __temp.template change_basis_view<_Basis>() = __tensor;
     }
 }
 

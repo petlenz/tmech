@@ -1242,6 +1242,15 @@ loop_dcontract(tmech::tensor<T, Dim, RankA> const &A,
     EXPECT_TRUE(near(T2(tmech::dcontract(E + a, C + D)), loop_dcontract(s, S))); \
     EXPECT_TRUE(near(T2(tmech::dcontract(C, tmech::dcontract(P, E))),          \
                      loop_dcontract(C, loop_dcontract(Ps, E))));               \
+    {                                                                          \
+      /* a sum past the unroll limit of 16 tree nodes */                       \
+      const auto L = C + D + C + D + C + D + C + D + C;                        \
+      const T4 Ls = L;                                                         \
+      EXPECT_TRUE(near(T2(tmech::dcontract(L, E)), loop_dcontract(Ls, E)));    \
+      EXPECT_TRUE(near(T4(tmech::dcontract(C, L)), loop_dcontract(C, Ls)));    \
+      EXPECT_TRUE(near(T4(tmech::dcontract(L, tmech::dcontract(P, L))),        \
+                       loop_dcontract(Ls, loop_dcontract(Ps, Ls))));           \
+    }                                                                          \
     EXPECT_TRUE(near(T2((E + a) * E), T2(s * E)));                             \
     EXPECT_TRUE(near(T2(E * (E + a)), T2(E * s)));                             \
     {                                                                          \
@@ -1279,7 +1288,7 @@ loop_dcontract(tmech::tensor<T, Dim, RankA> const &A,
       o += tmech::dcontract(o + a, C + D);                                     \
       EXPECT_TRUE(near(o, T2(E + loop_dcontract(s, S))));                      \
       o = E;                                                                   \
-      o = (o + a) * o;                                                         \
+      o = (o + a) * E;                                                         \
       EXPECT_TRUE(near(o, T2(s * E)));                                         \
     }                                                                          \
     {                                                                          \
