@@ -171,18 +171,23 @@ private:
         const auto overlaps{[&](auto const* __z){
             return less(static_cast<void const*>(__r), static_cast<void const*>(__z + Size))
                 && less(static_cast<void const*>(__z), static_cast<void const*>(__r + Size*Size));}};
-        const auto product{[&](auto * __out){
-            for(size_type m{0}; m<Size; ++m){
-                gemm<Size, 1, 1>(__y, __x + m, __out + m*Size);
-            }}};
         if(overlaps(__x) || overlaps(__y)){
             tensor<_Value, Dim, 4> r;
-            product(r.raw_data());
+            outer_rows(r.raw_data(), __x, __y);
             for(size_type n{0}; n<Size*Size; ++n){
                 __r[n] = r.raw_data()[n];
             }
         }else{
-            product(__r);
+            outer_rows(__r, __x, __y);
+        }
+    }
+
+    // A member function, not a generic lambda: MSVC cannot deduce the gemm arguments
+    // inside the lambda.
+    template<typename _Out, typename _X, typename _Y>
+    static constexpr inline auto outer_rows(_Out * __out, _X const* __x, _Y const* __y)noexcept{
+        for(size_type m{0}; m<Size; ++m){
+            gemm<Size, 1, 1>(__y, __x + m, __out + m*Size);
         }
     }
 
