@@ -77,6 +77,12 @@ private:
     template<typename _Result>
     constexpr inline bool result_overlaps_operand(_Result const& __result)const noexcept;
 
+    template<typename _Result>
+    TMECH_NOINLINE void evaluate_through_temp(_Result & __result)const noexcept;
+
+    template<std::size_t _RankOperand, typename _Operand, typename _Result>
+    static constexpr inline bool overlaps(_Operand const& __operand, _Result const& __result)noexcept;
+
     template<size_type _Size>
     static constexpr inline auto get_size()noexcept;
 

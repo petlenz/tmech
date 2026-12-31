@@ -377,6 +377,12 @@ using has_raw_data = decltype(std::declval<Type>().raw_data());
 template<typename Type, typename... Arguments>
 using has_evaluate = decltype(std::declval<Type>().evaluate(std::declval<Arguments>()...));
 
+template <typename _Tensor>
+struct is_tensor_class : std::false_type {};
+
+template <typename _T, std::size_t _Dim, std::size_t _Rank>
+struct is_tensor_class<tensor<_T, _Dim, _Rank>> : std::true_type {};
+
 template<typename Type>
 using has_direct_access_t = decltype(std::declval<const Type&>().direct_access(std::size_t{}));
 

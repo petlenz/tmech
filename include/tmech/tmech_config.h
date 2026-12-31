@@ -44,6 +44,17 @@
   #endif
 #endif
 
+// Keeps a rarely taken path out of line, so that the common path stays small enough to inline.
+#if !defined(TMECH_NOINLINE)
+  #if defined(__GNUC__) || defined(__clang__)
+    #define TMECH_NOINLINE __attribute__((noinline, cold))
+  #elif defined(_MSC_VER)
+    #define TMECH_NOINLINE __declspec(noinline)
+  #else
+    #define TMECH_NOINLINE
+  #endif
+#endif
+
 // SIMD register width (bytes) for the current target architecture.
 // When xsimd is available, its architecture detection is authoritative
 // (xsimd.hpp is included in tmech.h before this header).

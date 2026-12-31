@@ -57,12 +57,19 @@ constexpr inline auto inner_product_wrapper<_LHS, _RHS, _SequenceLHS, _SequenceR
     // The kernel writes the result while it reads operands in place, so a target that
     // shares memory with one of them (o = s*o) gets the result through a temporary.
     if(result_overlaps_operand(__result)){
-        tensor<value_type, dimension(), rank()> temp;
-        evaluate_imp(temp);
-        __result = temp;
+        evaluate_through_temp(__result);
         return;
     }
     evaluate_imp(__result);
+}
+
+// Out of line, so that the direct path above is inlined as before.
+template <typename _LHS, typename _RHS, typename _SequenceLHS, typename _SequenceRHS>
+template <typename _Result>
+void inner_product_wrapper<_LHS, _RHS, _SequenceLHS, _SequenceRHS>::evaluate_through_temp(_Result & __result)const noexcept{
+    tensor<value_type, dimension(), rank()> temp;
+    evaluate_imp(temp);
+    __result = temp;
 }
 
 template <typename _LHS, typename _RHS, typename _SequenceLHS, typename _SequenceRHS>
@@ -127,21 +134,35 @@ constexpr inline bool inner_product_wrapper<_LHS, _RHS, _SequenceLHS, _SequenceR
                                 && is_detected<has_raw_data, data_type_RHS>::value
                                 && !is_detected<has_evaluate, data_type_RHS>::value};
     if constexpr (in_place_lhs || in_place_rhs){
-        auto overlap{[](auto const* __a, std::size_t __na, auto const* __b, std::size_t __nb){
-            std::less<void const*> less;
-            return less(__a, __b + __nb) && less(__b, __a + __na);
-        }};
-        constexpr std::size_t size_result{get_size<rank()>()};
         bool result{false};
         if constexpr (in_place_lhs){
-            result = overlap(_lhs.raw_data(), get_size<RankLHS>(), __result.raw_data(), size_result);
+            result = overlaps<RankLHS>(_lhs, __result);
         }
         if constexpr (in_place_rhs){
-            result = result || overlap(_rhs.raw_data(), get_size<RankRHS>(), __result.raw_data(), size_result);
+            result = result | overlaps<RankRHS>(_rhs, __result); // one branch for both
         }
         return result;
     }else{
         return false;
+    }
+}
+
+template <typename _LHS, typename _RHS, typename _SequenceLHS, typename _SequenceRHS>
+template<std::size_t _RankOperand, typename _Operand, typename _Result>
+constexpr inline bool inner_product_wrapper<_LHS, _RHS, _SequenceLHS, _SequenceRHS>::overlaps(_Operand const& __operand, _Result const& __result)noexcept{
+    // Two tensors share memory only if they are the same object; an adaptor on either
+    // side may view any memory, so its range is compared.
+    if constexpr (is_tensor_class<_Operand>::value && is_tensor_class<_Result>::value){
+        if constexpr (std::is_same_v<_Operand, _Result>){
+            return static_cast<void const*>(&__operand) == static_cast<void const*>(&__result);
+        }else{
+            return false;
+        }
+    }else{
+        const std::less<void const*> less;
+        auto const* operand{__operand.raw_data()};
+        auto const* result{__result.raw_data()};
+        return less(operand, result + get_size<rank()>()) && less(result, operand + get_size<_RankOperand>());
     }
 }
 
