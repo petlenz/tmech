@@ -54,6 +54,14 @@ constexpr inline auto inner_product_wrapper<_LHS, _RHS, _SequenceLHS, _SequenceR
 template <typename _LHS, typename _RHS, typename _SequenceLHS, typename _SequenceRHS>
 template <typename _Result>
 constexpr inline auto inner_product_wrapper<_LHS, _RHS, _SequenceLHS, _SequenceRHS>::evaluate(_Result & __result)const noexcept{
+    // The kernel writes the result while it reads operands in place, so a target that
+    // shares memory with one of them (o = s*o) gets the result through a temporary.
+    if(result_overlaps_operand(__result)){
+        tensor<value_type, dimension(), rank()> temp;
+        evaluate_imp(temp);
+        __result = temp;
+        return;
+    }
     evaluate_imp(__result);
 }
 
@@ -105,6 +113,36 @@ constexpr inline auto inner_product_wrapper<_LHS, _RHS, _SequenceLHS, _SequenceR
     constexpr auto RowsRHS{get_size<sequence_inner_rhs::size()>()};
     constexpr auto ColsRHS{get_size<sequence_outer_rhs::size()>()};
     gemm_wrapper<value_type_LHS, value_type_RHS, _RESULT, RowsLHS, ColsLHS, RowsRHS, ColsRHS>::evaluate(__lhs, __rhs, __result);
+}
+
+template <typename _LHS, typename _RHS, typename _SequenceLHS, typename _SequenceRHS>
+template<typename _Result>
+constexpr inline bool inner_product_wrapper<_LHS, _RHS, _SequenceLHS, _SequenceRHS>::result_overlaps_operand([[maybe_unused]] _Result const& __result)const noexcept{
+    // Only operands with their own storage and no evaluation step are read in place in
+    // their original order; evaluated or reordered operands are copied first.
+    constexpr bool in_place_lhs{std::is_same_v<add_value_sequence_t<sequence_t<RankLHS-1>,1>, new_basis_lhs>
+                                && is_detected<has_raw_data, data_type_LHS>::value
+                                && !is_detected<has_evaluate, data_type_LHS>::value};
+    constexpr bool in_place_rhs{std::is_same_v<add_value_sequence_t<sequence_t<RankRHS-1>,1>, new_basis_rhs>
+                                && is_detected<has_raw_data, data_type_RHS>::value
+                                && !is_detected<has_evaluate, data_type_RHS>::value};
+    if constexpr (in_place_lhs || in_place_rhs){
+        auto overlap{[](auto const* __a, std::size_t __na, auto const* __b, std::size_t __nb){
+            std::less<void const*> less;
+            return less(__a, __b + __nb) && less(__b, __a + __na);
+        }};
+        constexpr std::size_t size_result{get_size<rank()>()};
+        bool result{false};
+        if constexpr (in_place_lhs){
+            result = overlap(_lhs.raw_data(), get_size<RankLHS>(), __result.raw_data(), size_result);
+        }
+        if constexpr (in_place_rhs){
+            result = result || overlap(_rhs.raw_data(), get_size<RankRHS>(), __result.raw_data(), size_result);
+        }
+        return result;
+    }else{
+        return false;
+    }
 }
 
 template <typename _LHS, typename _RHS, typename _SequenceLHS, typename _SequenceRHS>

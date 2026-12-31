@@ -1765,6 +1765,106 @@ TEST(gtest, adaptorFullAssignmentMatchesTensor) {
   check(2.0 * a);
 }
 
+// The assignment target is also an operand of a contraction: the result must equal
+// evaluating into a fresh tensor.
+template <typename T, std::size_t Dim> void check_contraction_alias() {
+  using T1 = tmech::tensor<T, Dim, 1>;
+  using T2 = tmech::tensor<T, Dim, 2>;
+  using T4 = tmech::tensor<T, Dim, 4>;
+  using tmech::dcontract;
+  using tmech::otimes;
+  using tmech::otimesl;
+  using tmech::otimesu;
+  using tmech::trans;
+  using L2 = tmech::sequence<2>;
+  using L34 = tmech::sequence<3, 4>;
+  using R12 = tmech::sequence<1, 2>;
+  const T1 v0{tmech::randn<T, Dim, 1>()}, w{tmech::randn<T, Dim, 1>()};
+  const T2 o0{tmech::randn<T, Dim, 2>()}, s{tmech::randn<T, Dim, 2>()},
+      a{tmech::randn<T, Dim, 2>()}, b{tmech::randn<T, Dim, 2>()};
+  const T4 O0{tmech::randn<T, Dim, 4>()}, A{tmech::randn<T, Dim, 4>()},
+      B{tmech::randn<T, Dim, 4>()};
+  const double tol{test_tol_v<T>};
+#define TMECH_ALIAS_CASE(Type, init, expr)                                     \
+  {                                                                            \
+    Type ref;                                                                  \
+    {                                                                          \
+      Type X{init};                                                            \
+      ref = expr;                                                              \
+    }                                                                          \
+    Type X{init};                                                              \
+    X = expr;                                                                  \
+    EXPECT_TRUE(almost_equal_tensor_scaled(X, ref, tol)) << #expr;             \
+  }
+  TMECH_ALIAS_CASE(T2, o0, X * X)
+  TMECH_ALIAS_CASE(T2, o0, s * X)
+  TMECH_ALIAS_CASE(T2, o0, X * s)
+  TMECH_ALIAS_CASE(T2, o0, (X + a) * X)
+  TMECH_ALIAS_CASE(T2, o0, X * (X + a))
+  TMECH_ALIAS_CASE(T2, o0, (X + a) * (X + b))
+  TMECH_ALIAS_CASE(T2, o0, trans(X) * X)
+  TMECH_ALIAS_CASE(T2, o0, X * trans(X))
+  TMECH_ALIAS_CASE(T2, o0, (s * X) * a)
+  TMECH_ALIAS_CASE(T2, o0, (X * s) * X)
+  TMECH_ALIAS_CASE(T2, o0, a + s * X)
+  TMECH_ALIAS_CASE(T2, o0, (tmech::inner_product<L2, L2>(s, X)))
+  TMECH_ALIAS_CASE(T1, v0, o0 * X)
+  TMECH_ALIAS_CASE(T1, v0, X * o0)
+  TMECH_ALIAS_CASE(T1, v0, (X + w) * o0)
+  TMECH_ALIAS_CASE(T2, o0, dcontract(A, X))
+  TMECH_ALIAS_CASE(T2, o0, dcontract(X, A))
+  TMECH_ALIAS_CASE(T2, o0, dcontract(A, X + a))
+  TMECH_ALIAS_CASE(T2, o0, dcontract(otimes(a, b), X))
+  TMECH_ALIAS_CASE(T2, o0, dcontract(X, otimesu(a, b)))
+  TMECH_ALIAS_CASE(T2, o0, dcontract(otimesl(a, b), X))
+  TMECH_ALIAS_CASE(T2, o0, dcontract(otimes(X, a), s))
+  TMECH_ALIAS_CASE(T2, o0, dcontract(otimes(X, X), X))
+  TMECH_ALIAS_CASE(T4, O0, dcontract(X, X))
+  TMECH_ALIAS_CASE(T4, O0, dcontract(A, X))
+  TMECH_ALIAS_CASE(T4, O0, dcontract(X, A))
+  TMECH_ALIAS_CASE(T4, O0, dcontract(X + A, X))
+  TMECH_ALIAS_CASE(T4, O0, dcontract(A, X + B))
+  TMECH_ALIAS_CASE(T4, O0, dcontract(A, dcontract(X, B)))
+  TMECH_ALIAS_CASE(T4, O0, (tmech::inner_product<L34, R12>(X, A)))
+  TMECH_ALIAS_CASE(T4, O0, (tmech::inner_product<R12, R12>(A, X)))
+  TMECH_ALIAS_CASE(T4, O0, X * s)
+  TMECH_ALIAS_CASE(T4, O0, s * X)
+  TMECH_ALIAS_CASE(T4, O0, dcontract(otimes(a, b), X))
+  TMECH_ALIAS_CASE(T4, O0, dcontract(X, otimesu(a, b)))
+  TMECH_ALIAS_CASE(T4, O0, otimes(dcontract(X, a), b))
+#undef TMECH_ALIAS_CASE
+}
+
+TEST(gtest, contraction_alias_double_1) { check_contraction_alias<double, 1>(); }
+TEST(gtest, contraction_alias_double_2) { check_contraction_alias<double, 2>(); }
+TEST(gtest, contraction_alias_double_3) { check_contraction_alias<double, 3>(); }
+TEST(gtest, contraction_alias_float_1) { check_contraction_alias<float, 1>(); }
+TEST(gtest, contraction_alias_float_2) { check_contraction_alias<float, 2>(); }
+TEST(gtest, contraction_alias_float_3) { check_contraction_alias<float, 3>(); }
+
+// An adaptor as target or operand shares memory with the other side.
+TEST(gtest, contraction_alias_adaptor) {
+  tmech::tensor<double, 3, 2> const a{tmech::randn<double, 3, 2>()},
+      s{tmech::randn<double, 3, 2>()};
+  tmech::tensor<double, 3, 4> const C{tmech::randn<double, 3, 4>()};
+  double x[9];
+  tmech::adaptor<double, 3, 2, tmech::full<3>> va{x};
+  tmech::tensor<double, 3, 2> ref;
+  va = a;
+  va = s * va;
+  ref = s * a;
+  EXPECT_TRUE(almost_equal_tensor_scaled(tmech::tensor<double, 3, 2>{va}, ref));
+  va = a;
+  va = tmech::dcontract(C, va);
+  ref = tmech::dcontract(C, a);
+  EXPECT_TRUE(almost_equal_tensor_scaled(tmech::tensor<double, 3, 2>{va}, ref));
+  tmech::tensor<double, 3, 2> o{a};
+  tmech::adaptor<double, 3, 2, tmech::full<3>> vo{o.raw_data()};
+  o = vo * s;
+  ref = a * s;
+  EXPECT_TRUE(almost_equal_tensor_scaled(o, ref));
+}
+
 
 TEST(gtest, adaptorVoigt2Dsecond) {
   double ptr[3]{1, 2, 3};

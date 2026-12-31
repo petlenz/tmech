@@ -85,28 +85,24 @@ or
 	tmech::tensor<double, 3, 2> X;
 	...
 	X = tmech::trans(X);
-	
-or 
 
-.. code::
-
-	tmech::tensor<double, 3, 2> X;
-	...
-	X = X*X;
-	
-exhibit aliasing. In all three cases no temporary memory is used to form the reselt. 
-This is harmless in the first example, but the second and third example leads to unexpected results. 
+exhibit aliasing. In both cases no temporary memory is used to form the result. 
+This is harmless in the first example, but the second example leads to unexpected results. 
 You have to force the evaluation of such an expression into a temporary result and then assign this result
-to the finial `tensor`.
+to the final `tensor`.
 The simplest way to evaluate a temporary tensor is the function ``tmech::eval``
 
 .. code::
 
 	tmech::tensor<double, 3, 2> X;
 	...
-	X = tmech::eval(X*X);
-	
-	
+	X = tmech::eval(tmech::trans(X));
+
+Contractions are the exception: in ``X = X*X``, ``X = A*X`` or ``X = tmech::dcontract(C, X)``
+the target is an operand, which the contraction detects, and it then forms the result
+in a temporary itself. These statements need no ``tmech::eval``.
+
+
 Accessing elements
 ------------------
 

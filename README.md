@@ -217,8 +217,9 @@ int main() {
     using SeqR = tmech::sequence<1, 2>;
     C = tmech::inner_product<SeqL, SeqR>(A, B);
 
-    // use tmech::eval() to handle aliasing (when result appears in the expression)
-    A = tmech::eval(tmech::dcontract(B, A));
+    // the target may be an operand of a contraction (the result is formed in a temporary);
+    // element-wise expressions that reorder the target, such as a = tmech::trans(a), need tmech::eval()
+    A = tmech::dcontract(B, A);
 }
 ```
 

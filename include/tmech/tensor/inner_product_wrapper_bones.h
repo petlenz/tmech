@@ -74,6 +74,9 @@ private:
     template<typename _LHS, typename _RHS, typename _RESULT>
     static constexpr inline auto evaluate_implementation(_RESULT * __result, _LHS const* __lhs, _RHS const* __rhs) noexcept;
 
+    template<typename _Result>
+    constexpr inline bool result_overlaps_operand(_Result const& __result)const noexcept;
+
     template<size_type _Size>
     static constexpr inline auto get_size()noexcept;
 

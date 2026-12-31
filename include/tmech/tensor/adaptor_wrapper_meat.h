@@ -48,7 +48,7 @@ constexpr inline auto const& adaptor<_T, _Dim, _Rank, _Type>::operator=(tensor_b
     constexpr std::size_t Size{[] { std::size_t n{1}; for (std::size_t r{0}; r < _Rank; ++r) n *= _Dim; return n; }()};
     if constexpr (_Type::use_raw_data()) { // nested: the check below needs raw_data()
         if constexpr (::tmech_detail::is_detected<detail::has_evaluate, _Derived, adaptor&>::value) {
-            tensor.evaluate(*this); // straight into the target, as tensor::operator= (aliasing: tmech::eval)
+            tensor.evaluate(*this); // straight into the target, as tensor::operator=
             return *this;
         }
     }
