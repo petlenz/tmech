@@ -12,6 +12,9 @@
 #define TMECH_VERSION_MINOR 3
 #define TMECH_VERSION_PATCH 0
 
+// numsim_serialize/numsim_deserialize for tensor (tensor/tensor_raw_io.h)
+#define TMECH_HAS_NUMSIM_HOOKS 1
+
 //Rank 8 Dim 3
 #define TMECH_MAX_STATIC_SIZE 6561ul
 

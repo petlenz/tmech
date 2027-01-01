@@ -16,6 +16,7 @@ A header-only C++17 library for higher-order tensor algebra in continuum mechani
 - Isotropic tensor functions with compile-time symbolic differentiation (`symdiff`)
 - Optional SIMD acceleration via [xsimd](https://github.com/xtensor-stack/xsimd)
 - FEM solver integration through adaptors (e.g. Abaqus UMAT/VUMAT)
+- Raw binary I/O of tensors (`write_raw`, `read_raw`) and numsim-core checkpoint hooks
 - Applicable to solid mechanics, fluid mechanics, and other fields
 
 ## How it works
