@@ -145,6 +145,9 @@ constexpr inline auto operator-(_TensorLHS && __tensor_lhs, _TensorRHS && __tens
  * c = a * b;
  * \endcode
  *
+ * \warning No temporary is used: if the assignment target is also an operand,
+ * write `a = tmech::eval(b * a)`, otherwise the result is wrong.
+ *
  * @tparam _TensorLHS Left hand side tensor object
  * @tparam _TensorRHS Right hand side tensor object
  * @param __tensor_lhs Left hand side tensor expression.

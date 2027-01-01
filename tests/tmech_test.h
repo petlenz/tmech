@@ -8,6 +8,7 @@
 #include <complex>
 #include <random>
 #include <type_traits>
+#include <utility>
 #include <tmech/tmech.h>
 
 using namespace testing;
@@ -253,6 +254,17 @@ template <typename T, std::size_t Dim> inline auto well_conditioned_defgrad() {
     }                                                                          \
     EXPECT_EQ(true, (sum == tmech::dot(a, b)));                                \
   }
+
+TEST(gtest, dotProductExpressionAndAdaptorOperands) {
+  tmech::tensor<double, 3, 1> a{1, 2, 3}, b{4, 5, 6};
+  double pa[3]{1, 2, 3}, pb[3]{4, 5, 6};
+  tmech::adaptor<double, 3, 1, tmech::full<3>> va{pa}, vb{pb};
+  EXPECT_EQ(32.0, tmech::dot(va, vb));
+  EXPECT_EQ(32.0, tmech::dot(a, vb));
+  EXPECT_EQ(32.0, tmech::dot(va, b));
+  EXPECT_EQ(64.0, tmech::dot(a + va, b));
+  EXPECT_EQ(64.0, tmech::dot(a, 2.0 * b));
+}
 
 // compare equal operator
 #define compareEqualOperator(ValueType, Dim, Rank)                             \
@@ -1284,6 +1296,134 @@ TEST(gtest, contraction_large_result) {
                                         c, 5e-7));                             \
   }
 
+// otimes, otimesu and otimesl against explicit loops: assignment, construction,
+// += and -=, a lazy operand, a full adaptor as result and vector operands
+#define otimes_family(ValueType, Dim)                                          \
+  TEST(gtest, otimes_family_##ValueType##_##Dim) {                             \
+    using T1 = tmech::tensor<ValueType, Dim, 1>;                               \
+    using T2 = tmech::tensor<ValueType, Dim, 2>;                               \
+    using T3 = tmech::tensor<ValueType, Dim, 3>;                               \
+    using T4 = tmech::tensor<ValueType, Dim, 4>;                               \
+    T1 u, v;                                                                   \
+    T2 a, b, uv;                                                               \
+    T3 ua;                                                                     \
+    T4 c, ref, ref_u, ref_l, ref_lazy;                                         \
+    u = tmech::randn<ValueType, Dim, 1>();                                     \
+    v = tmech::randn<ValueType, Dim, 1>();                                     \
+    a = tmech::randn<ValueType, Dim, 2>();                                     \
+    b = tmech::randn<ValueType, Dim, 2>();                                     \
+    c = tmech::randn<ValueType, Dim, 4>();                                     \
+    for (std::size_t i{0}; i < Dim; ++i) {                                     \
+      for (std::size_t j{0}; j < Dim; ++j) {                                   \
+        uv(i, j) = u(i) * v(j);                                                \
+        for (std::size_t k{0}; k < Dim; ++k) {                                 \
+          ua(i, j, k) = u(i) * a(j, k);                                        \
+          for (std::size_t l{0}; l < Dim; ++l) {                               \
+            ref(i, j, k, l) = a(i, j) * b(k, l);                               \
+            ref_u(i, j, k, l) = a(i, k) * b(j, l);                             \
+            ref_l(i, j, k, l) = a(i, l) * b(j, k);                             \
+            ref_lazy(i, j, k, l) = (a(i, l) + b(i, l)) * b(j, k);              \
+          }                                                                    \
+        }                                                                      \
+      }                                                                        \
+    }                                                                          \
+    T4 res;                                                                    \
+    res = tmech::otimes(a, b);                                                 \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, ref));                         \
+    res = tmech::otimesu(a, b);                                                \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, ref_u));                       \
+    res = tmech::otimesl(a, b);                                                \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, ref_l));                       \
+    T4 constructed{tmech::otimesu(a, b)};                                      \
+    EXPECT_TRUE(almost_equal_tensor_scaled(constructed, ref_u));               \
+    /* construction and eval skip the zero fill only where every entry */      \
+    /* is written */                                                           \
+    static_assert(tmech::detail::evaluate_writes_all<                          \
+                  decltype(tmech::otimes(a, b)), T4 &>::value);                \
+    static_assert(!tmech::detail::evaluate_writes_all<                         \
+                  decltype(tmech::dcontract(c, c)), T4 &>::value);             \
+    const T4 constructed_o = tmech::otimes(a, b);                              \
+    EXPECT_TRUE(almost_equal_tensor_scaled(constructed_o, ref));               \
+    const T4 evaluated_l{tmech::eval(tmech::otimesl(a, b))};                   \
+    EXPECT_TRUE(almost_equal_tensor_scaled(evaluated_l, ref_l));               \
+    res = c;                                                                   \
+    res += tmech::otimes(a, b);                                                \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, T4(c + ref)));                 \
+    res = c;                                                                   \
+    res -= tmech::otimesu(a, b);                                               \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, T4(c - ref_u)));               \
+    res = c;                                                                   \
+    res += tmech::otimesl(a, b);                                               \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, T4(c + ref_l)));               \
+    res = tmech::otimesl(a + b, b);                                            \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, ref_lazy));                    \
+    res = c + tmech::otimes(a, b);                                             \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, T4(c + ref)));                 \
+    std::array<ValueType, Dim * Dim * Dim * Dim> storage{};                    \
+    tmech::adaptor<ValueType, Dim, 4, tmech::full<Dim>> view(storage.data());  \
+    view = tmech::otimesu(a, b);                                               \
+    EXPECT_TRUE(almost_equal_tensor_scaled(T4(view), ref_u));                  \
+    T2 uv_res;                                                                 \
+    uv_res = tmech::otimes(u, v);                                              \
+    EXPECT_TRUE(almost_equal_tensor_scaled(uv_res, uv));                       \
+    T3 ua_res;                                                                 \
+    ua_res = tmech::otimes(u, a);                                              \
+    EXPECT_TRUE(almost_equal_tensor_scaled(ua_res, ua));                       \
+  }
+
+// sequences that repeat a position are no permutation: they keep the index-wise
+// path, here o(i,j,k,l) = a(i,j) * b(j,k) as before
+#define outer_product_repeated_index(ValueType, Dim)                           \
+  TEST(gtest, outer_product_repeated_index_##ValueType##_##Dim) {              \
+    using T2 = tmech::tensor<ValueType, Dim, 2>;                               \
+    using T4 = tmech::tensor<ValueType, Dim, 4>;                               \
+    using SeqL = tmech::sequence<1, 2>;                                        \
+    using SeqR = tmech::sequence<2, 3>;                                        \
+    static_assert(!tmech::detail::outer_product_is_flat_v<                     \
+                  T4, T2, T2, tmech::sequence<0, 1>, tmech::sequence<1, 2>>);  \
+    static_assert(!tmech::detail::outer_product_is_flat_v<                     \
+                  T4, T2, T2, tmech::sequence<0, 1>, tmech::sequence<2, 4>>);  \
+    static_assert(tmech::detail::outer_product_is_flat_v<                      \
+                  T4, T2, T2, tmech::sequence<0, 2>, tmech::sequence<1, 3>>);  \
+    T2 a, b;                                                                   \
+    T4 c, ref, res;                                                            \
+    a = tmech::randn<ValueType, Dim, 2>();                                     \
+    b = tmech::randn<ValueType, Dim, 2>();                                     \
+    static_assert(!tmech::detail::evaluate_writes_all<                         \
+                  decltype(tmech::outer_product<SeqL, SeqR>(a, b)),            \
+                  T4 &>::value);                                               \
+    c = tmech::randn<ValueType, Dim, 4>();                                     \
+    for (std::size_t i{0}; i < Dim; ++i) {                                     \
+      for (std::size_t j{0}; j < Dim; ++j) {                                   \
+        for (std::size_t k{0}; k < Dim; ++k) {                                 \
+          for (std::size_t l{0}; l < Dim; ++l) {                               \
+            ref(i, j, k, l) = a(i, j) * b(j, k);                               \
+          }                                                                    \
+        }                                                                      \
+      }                                                                        \
+    }                                                                          \
+    res.fill(ValueType(-1));                                                   \
+    res = tmech::outer_product<SeqL, SeqR>(a, b);                              \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, ref));                         \
+    res = c;                                                                   \
+    res += tmech::outer_product<SeqL, SeqR>(a, b);                             \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, T4(c + ref)));                 \
+  }
+
+// a full adaptor as target of inv() equals the tensor result
+#define adaptor_full_inverse(ValueType, Dim)                                   \
+  TEST(gtest, adaptor_full_inverse_##ValueType##_##Dim) {                      \
+    using T2 = tmech::tensor<ValueType, Dim, 2>;                               \
+    T2 A, ref;                                                                 \
+    A = tmech::randn<ValueType, Dim, 2>() +                                    \
+        static_cast<ValueType>(2 * Dim) * tmech::eye<ValueType, Dim, 2>();     \
+    ref = tmech::inv(A);                                                       \
+    std::array<ValueType, Dim * Dim> storage{};                                \
+    tmech::adaptor<ValueType, Dim, 2, tmech::full<Dim>> view(storage.data());  \
+    view = tmech::inv(A);                                                      \
+    EXPECT_TRUE(almost_equal_tensor_scaled(T2(view), ref));                    \
+  }
+
 // trace of a second oder tensor — safe with randn
 #define Trace(ValueType, Dim)                                                  \
   TEST(gtest, trace_##ValueType##_##Dim) {                                     \
@@ -1996,6 +2136,82 @@ TEST(gtest, contraction_large_result) {
   }
 
 //==========================================================================
+// Assignment from a tensor or adaptor: every kind of operand gives its values
+//==========================================================================
+template <std::size_t Dim, std::size_t Rank> void check_assign_storage_operand() {
+  using tensor_t = tmech::tensor<double, Dim, Rank>;
+  constexpr std::size_t N{tensor_t::size()};
+  tensor_t C;
+  test_helpers::seeded_randn(C);
+  tensor_t const Cc{C};
+  auto const equals_C = [&](tensor_t const &o) {
+    return std::equal(o.begin(), o.end(), C.begin());
+  };
+  tensor_t o;
+  EXPECT_EQ(&(o = C), &o);
+  EXPECT_TRUE(equals_C(o));
+  o.fill(0);
+  o = Cc;
+  EXPECT_TRUE(equals_C(o));
+  o.fill(0);
+  o = tensor_t{C};
+  EXPECT_TRUE(equals_C(o));
+  o.fill(0);
+  tensor_t moved{C};
+  o = std::move(moved);
+  EXPECT_TRUE(equals_C(o));
+
+  // another value type converts element by element
+  tmech::tensor<float, Dim, Rank> Cf;
+  for (std::size_t i{0}; i < N; ++i)
+    Cf.raw_data()[i] = static_cast<float>(C.raw_data()[i]);
+  tmech::tensor<float, Dim, Rank> const Cfc{Cf};
+  auto const equals_Cf = [&](tensor_t const &t) {
+    for (std::size_t i{0}; i < N; ++i)
+      if (t.raw_data()[i] != static_cast<double>(Cf.raw_data()[i]))
+        return false;
+    return true;
+  };
+  o.fill(0);
+  o = Cf;
+  EXPECT_TRUE(equals_Cf(o));
+  o.fill(0);
+  o = Cfc;
+  EXPECT_TRUE(equals_Cf(o));
+
+  // self-assignment keeps the values
+  o = C;
+  tensor_t &self{o};
+  o = self;
+  EXPECT_TRUE(equals_C(o));
+  o = std::as_const(o);
+  EXPECT_TRUE(equals_C(o));
+
+  // an adaptor over the same values
+  std::array<double, N> buf{};
+  std::copy(C.begin(), C.end(), buf.begin());
+  tmech::adaptor<double, Dim, Rank, tmech::full<Dim>> view{buf.data()};
+  o.fill(0);
+  o = view;
+  EXPECT_TRUE(equals_C(o));
+  o.fill(0);
+  o = std::as_const(view);
+  EXPECT_TRUE(equals_C(o));
+}
+
+TEST(gtest, assignStorageOperandRank2) {
+  check_assign_storage_operand<1, 2>();
+  check_assign_storage_operand<2, 2>();
+  check_assign_storage_operand<3, 2>();
+}
+
+TEST(gtest, assignStorageOperandRank4) {
+  check_assign_storage_operand<1, 4>();
+  check_assign_storage_operand<2, 4>();
+  check_assign_storage_operand<3, 4>();
+}
+
+//==========================================================================
 // Adaptor tests (all use fixed data — already stable)
 //==========================================================================
 // adaptor<full> = expression gives the tensor result (aliasing via tmech::eval, as for tensor)
@@ -2029,6 +2245,126 @@ TEST(gtest, adaptorFullAssignmentMatchesTensor) {
   check(2.0 * a);
 }
 
+
+// The target is also an operand: wrapped in tmech::eval, the result must equal
+// evaluating into a fresh tensor. SAFE forms need no eval.
+template <typename T, std::size_t Dim> void check_contraction_alias() {
+  using T1 = tmech::tensor<T, Dim, 1>;
+  using T2 = tmech::tensor<T, Dim, 2>;
+  using T4 = tmech::tensor<T, Dim, 4>;
+  using tmech::dcontract;
+  using tmech::otimes;
+  using tmech::otimesl;
+  using tmech::otimesu;
+  using tmech::trans;
+  using L2 = tmech::sequence<2>;
+  using L34 = tmech::sequence<3, 4>;
+  using R12 = tmech::sequence<1, 2>;
+  const T1 v0{tmech::randn<T, Dim, 1>()};
+  const T2 o0{tmech::randn<T, Dim, 2>()}, s{tmech::randn<T, Dim, 2>()},
+      a{tmech::randn<T, Dim, 2>()}, b{tmech::randn<T, Dim, 2>()};
+  const T4 O0{tmech::randn<T, Dim, 4>()}, A{tmech::randn<T, Dim, 4>()};
+  const double tol{test_tol_v<T>};
+#define TMECH_ALIAS_CHECK(Type, init, expr, rhs)                               \
+  {                                                                            \
+    Type ref;                                                                  \
+    {                                                                          \
+      Type X{init};                                                            \
+      ref = expr;                                                              \
+    }                                                                          \
+    Type X{init};                                                              \
+    X = rhs;                                                                   \
+    EXPECT_TRUE(almost_equal_tensor_scaled(X, ref, tol)) << #expr;             \
+  }
+#define EVAL(Type, init, ...)                                                  \
+  TMECH_ALIAS_CHECK(Type, init, (__VA_ARGS__), tmech::eval(__VA_ARGS__))
+#define SAFE(Type, init, ...)                                                  \
+  TMECH_ALIAS_CHECK(Type, init, (__VA_ARGS__), __VA_ARGS__)
+  // left operand
+  EVAL(T2, o0, X * s)
+  EVAL(T1, v0, X * o0)
+  EVAL(T2, o0, dcontract(X, A))
+  EVAL(T4, O0, dcontract(X, A))
+  EVAL(T4, O0, tmech::inner_product<L34, R12>(X, A))
+  EVAL(T4, O0, X * s)
+  // right operand
+  EVAL(T2, o0, s * X)
+  EVAL(T1, v0, o0 * X)
+  EVAL(T2, o0, dcontract(A, X))
+  EVAL(T4, O0, dcontract(A, X))
+  EVAL(T2, o0, tmech::inner_product<L2, L2>(s, X))
+  EVAL(T4, O0, s * X)
+  // both operands
+  EVAL(T2, o0, X * X)
+  EVAL(T4, O0, dcontract(X, X))
+  // one operand is an expression of the target
+  EVAL(T2, o0, (X + a) * X)
+  EVAL(T2, o0, X * (X + a))
+  EVAL(T2, o0, X * trans(X))
+  EVAL(T2, o0, trans(X) * X)
+  EVAL(T2, o0, (X * s) * X)
+  EVAL(T2, o0, dcontract(otimes(a, b), X))
+  EVAL(T2, o0, dcontract(X, otimesu(a, b)))
+  EVAL(T2, o0, dcontract(otimesl(a, b), X))
+  EVAL(T4, O0, dcontract(otimes(a, b), X))
+  EVAL(T4, O0, dcontract(X + A, X))
+  // operands evaluated or copied first
+  SAFE(T2, o0, trans(X) * s)
+  SAFE(T2, o0, (X + a) * s)
+  SAFE(T2, o0, (s * X) * a)
+  SAFE(T2, o0, a + s * X)
+  SAFE(T4, O0, otimes(dcontract(X, a), b))
+  // directly evaluated functions
+  if constexpr (Dim > 1) { // inv needs dimension 2 or 3
+    SAFE(T2, o0, tmech::inv(X))
+  }
+  SAFE(T2, o0, tmech::adj(X))
+  SAFE(T2, o0, tmech::cof(X))
+  SAFE(T2, o0, tmech::pow(X, 2))
+#undef SAFE
+#undef EVAL
+#undef TMECH_ALIAS_CHECK
+  // the target as left operand, outside the macros
+  T2 ref, o{o0};
+  ref = o0 * s;
+  o = tmech::eval(o * s);
+  EXPECT_TRUE(almost_equal_tensor_scaled(o, ref, tol));
+  // a contraction added to the target is evaluated first
+  o = o0;
+  ref = o0 + s * o0;
+  o += s * o;
+  EXPECT_TRUE(almost_equal_tensor_scaled(o, ref, tol));
+}
+
+TEST(gtest, contractionAliasDouble1) { check_contraction_alias<double, 1>(); }
+TEST(gtest, contractionAliasDouble2) { check_contraction_alias<double, 2>(); }
+TEST(gtest, contractionAliasDouble3) { check_contraction_alias<double, 3>(); }
+TEST(gtest, contractionAliasFloat1) { check_contraction_alias<float, 1>(); }
+TEST(gtest, contractionAliasFloat2) { check_contraction_alias<float, 2>(); }
+TEST(gtest, contractionAliasFloat3) { check_contraction_alias<float, 3>(); }
+
+// An adaptor as target or operand shares memory with the other side.
+TEST(gtest, contractionAliasAdaptor) {
+  tmech::tensor<double, 3, 2> const a{tmech::randn<double, 3, 2>()},
+      s{tmech::randn<double, 3, 2>()};
+  tmech::tensor<double, 3, 4> const C{tmech::randn<double, 3, 4>()};
+  double x[9];
+  tmech::adaptor<double, 3, 2, tmech::full<3>> va{x};
+  tmech::tensor<double, 3, 2> ref;
+  va = a;
+  va = tmech::eval(s * va);
+  ref = s * a;
+  EXPECT_TRUE(almost_equal_tensor_scaled(tmech::tensor<double, 3, 2>{va}, ref));
+  va = a;
+  va = tmech::eval(tmech::dcontract(C, va));
+  ref = tmech::dcontract(C, a);
+  EXPECT_TRUE(almost_equal_tensor_scaled(tmech::tensor<double, 3, 2>{va}, ref));
+  tmech::tensor<double, 3, 2> o{a};
+  tmech::adaptor<double, 3, 2, tmech::full<3>> vo{o.raw_data()};
+  o = tmech::eval(vo * s);
+  ref = a * s;
+  EXPECT_TRUE(almost_equal_tensor_scaled(o, ref));
+}
 
 TEST(gtest, adaptorVoigt2Dsecond) {
   double ptr[3]{1, 2, 3};
@@ -3091,6 +3427,30 @@ outer_product4(complexf, 1);
 outer_product4(complexf, 2);
 outer_product4(complexf, 3);
 
+otimes_family(double, 1);
+otimes_family(double, 2);
+otimes_family(double, 3);
+otimes_family(float, 1);
+otimes_family(float, 2);
+otimes_family(float, 3);
+otimes_family(complexd, 1);
+otimes_family(complexd, 2);
+otimes_family(complexd, 3);
+otimes_family(complexf, 1);
+otimes_family(complexf, 2);
+otimes_family(complexf, 3);
+
+outer_product_repeated_index(double, 1);
+outer_product_repeated_index(double, 2);
+outer_product_repeated_index(double, 3);
+outer_product_repeated_index(float, 1);
+outer_product_repeated_index(float, 2);
+outer_product_repeated_index(float, 3);
+adaptor_full_inverse(double, 2);
+adaptor_full_inverse(double, 3);
+adaptor_full_inverse(float, 2);
+adaptor_full_inverse(float, 3);
+
 transposition_second_order_tensors(double, 1);
 transposition_second_order_tensors(double, 2);
 transposition_second_order_tensors(double, 3);
@@ -3773,6 +4133,189 @@ TEST(gtest, inverse_identity_and_roundtrip_2x2) {
   EXPECT_TRUE(tmech::almost_equal(AAinv, I, 5e-6));
 }
 
+// --- try_inv / try_invf: singular rank-4 operands (issue #52) ---
+namespace try_inverse {
+
+template <typename T, std::size_t Dim> using t4 = tmech::tensor<T, Dim, 4>;
+
+// minor symmetric identity with the (0,0,0,0) entry, a Voigt pivot, set to p
+template <typename T, std::size_t Dim> t4<T, Dim> minor_diagonal(T const p) {
+  auto const I{tmech::eye<T, Dim, 2>()};
+  t4<T, Dim> A{(tmech::otimesu(I, I) + tmech::otimesl(I, I)) * T(0.5)};
+  A(0, 0, 0, 0) = p;
+  return A;
+}
+
+// identity of the full (invf) convention with the (0,0,0,0) pivot set to p
+template <typename T, std::size_t Dim> t4<T, Dim> full_diagonal(T const p) {
+  auto const I{tmech::eye<T, Dim, 2>()};
+  t4<T, Dim> A{tmech::otimesu(I, I)};
+  A(0, 0, 0, 0) = p;
+  return A;
+}
+
+// try_* runs the same factorization as inv / invf, so the entries are identical
+template <typename T, std::size_t Dim>
+void expect_identical(t4<T, Dim> const &A, t4<T, Dim> const &B) {
+  EXPECT_TRUE(std::equal(A.raw_data(), A.raw_data() + Dim * Dim * Dim * Dim, B.raw_data()));
+}
+
+template <typename T, std::size_t Dim> void pivot_boundary() {
+  using limits = std::numeric_limits<T>;
+  // 2^(max_exponent - 1) is the largest finite power of two
+  T const smallest_regular{std::ldexp(T(1), 1 - limits::max_exponent)};
+  T const largest_singular{std::ldexp(T(1), -limits::max_exponent)};
+
+  for (T const p : {T(0), -T(0), limits::denorm_min(), largest_singular,
+                    -largest_singular, limits::quiet_NaN()}) {
+    EXPECT_FALSE(tmech::try_inv(minor_diagonal<T, Dim>(p)).has_value()) << p;
+    EXPECT_FALSE(tmech::try_invf(full_diagonal<T, Dim>(p)).has_value()) << p;
+  }
+  for (T const p : {smallest_regular, -smallest_regular, limits::min(),
+                    limits::epsilon()}) {
+    auto const minor{tmech::try_inv(minor_diagonal<T, Dim>(p))};
+    ASSERT_TRUE(minor.has_value()) << p;
+    EXPECT_EQ(T(1) / p, (*minor)(0, 0, 0, 0));
+    auto const full{tmech::try_invf(full_diagonal<T, Dim>(p))};
+    ASSERT_TRUE(full.has_value()) << p;
+    EXPECT_EQ(T(1) / p, (*full)(0, 0, 0, 0));
+  }
+}
+
+template <typename T, std::size_t Dim> void singular_and_regular() {
+  auto const I{tmech::eye<T, Dim, 2>()};
+  t4<T, Dim> const IIsym{(tmech::otimesu(I, I) + tmech::otimesl(I, I)) * T(0.5)};
+  t4<T, Dim> const II{tmech::otimesu(I, I)};
+  t4<T, Dim> const IxI{tmech::otimes(I, I)};
+  T const eps{std::is_same_v<T, float> ? T(1e-5) : T(1e-12)};
+  using s12 = tmech::sequence<1, 2>;
+  using s34 = tmech::sequence<3, 4>;
+  using s14 = tmech::sequence<1, 4>;
+  using s23 = tmech::sequence<2, 3>;
+  using sf = tmech::sequence<1, 3, 4, 2>;
+  using sn = tmech::sequence<1, 2, 3, 4>;
+
+  // major and minor symmetric: isotropic stiffness is regular, I x I is not
+  t4<T, Dim> const C{T(4) * IIsym + T(3) * IxI};
+  t4<T, Dim> const C_outer{tmech::basis_change<sf>(C)};
+  auto const C_inv{tmech::try_inv(C)};
+  ASSERT_TRUE(C_inv.has_value());
+  expect_identical<T, Dim>(*C_inv, t4<T, Dim>{tmech::inv(C)});
+  EXPECT_TRUE(tmech::almost_equal(tmech::dcontract(*C_inv, C), IIsym, eps));
+  auto const C_explicit{tmech::try_inv(C, s12(), s34())};
+  ASSERT_TRUE(C_explicit.has_value());
+  expect_identical<T, Dim>(*C_explicit, *C_inv);
+  auto const C_perm{tmech::try_inv(C_outer, s14(), s23())};
+  ASSERT_TRUE(C_perm.has_value());
+  expect_identical<T, Dim>(*C_perm, t4<T, Dim>{tmech::inv(C_outer, s14(), s23())});
+  EXPECT_FALSE(tmech::try_inv(IxI).has_value());
+  EXPECT_FALSE(tmech::try_inv(t4<T, Dim>{tmech::basis_change<sf>(IxI)}, s14(), s23()).has_value());
+
+  // minor symmetric, major asymmetric
+  t4<T, Dim> M{C};
+  M(0, 0, 1, 1) += T(1);
+  auto const M_inv{tmech::try_inv(M)};
+  ASSERT_TRUE(M_inv.has_value());
+  expect_identical<T, Dim>(*M_inv, t4<T, Dim>{tmech::inv(M)});
+  t4<T, Dim> M_singular{C};
+  for (std::size_t k = 0; k < Dim; ++k)
+    for (std::size_t l = 0; l < Dim; ++l)
+      M_singular(0, 0, k, l) = T(0);
+  EXPECT_FALSE(tmech::try_inv(M_singular).has_value());
+
+  // full: II is regular, IIsym is only invertible on symmetric tensors
+  t4<T, Dim> const F{C + T(2) * II};
+  auto const F_inv{tmech::try_invf(F)};
+  ASSERT_TRUE(F_inv.has_value());
+  expect_identical<T, Dim>(*F_inv, t4<T, Dim>{tmech::invf(F)});
+  EXPECT_TRUE(tmech::almost_equal(tmech::dcontract(*F_inv, F), II, eps));
+  auto const F_id{tmech::try_invf(F, sn())};
+  ASSERT_TRUE(F_id.has_value());
+  expect_identical<T, Dim>(*F_id, *F_inv);
+  t4<T, Dim> const F_outer{tmech::basis_change<sf>(F)};
+  using back = tmech::sequence<1, 4, 2, 3>;
+  auto const F_perm{tmech::try_invf(F_outer, back())};
+  ASSERT_TRUE(F_perm.has_value());
+  expect_identical<T, Dim>(*F_perm, t4<T, Dim>{tmech::invf(F_outer, back())});
+  EXPECT_TRUE(tmech::try_inv(IIsym).has_value());
+  EXPECT_FALSE(tmech::try_invf(IIsym).has_value());
+  EXPECT_FALSE(tmech::try_invf(IIsym, sn()).has_value());
+  EXPECT_FALSE(tmech::try_invf(t4<T, Dim>{tmech::basis_change<sf>(IIsym)}, back()).has_value());
+
+  // lazy and temporary operands
+  auto const lazy{tmech::try_inv(C + C)};
+  ASSERT_TRUE(lazy.has_value());
+  EXPECT_TRUE(tmech::almost_equal(*lazy, t4<T, Dim>{T(0.5) * *C_inv}, eps));
+  EXPECT_FALSE(tmech::try_inv(C - C).has_value());
+  EXPECT_FALSE(tmech::try_invf(F - F).has_value());
+
+  // invertible although the determinant underflows
+  T const tiny{std::sqrt(std::numeric_limits<T>::min())};
+  EXPECT_TRUE(tmech::try_inv(t4<T, Dim>{tiny * IIsym}).has_value());
+  EXPECT_TRUE(tmech::try_invf(t4<T, Dim>{tiny * II}).has_value());
+}
+
+// 0.1 + 0.2 != 0.3: singular only up to round-off, so there is a value
+template <std::size_t Dim> void near_singular() {
+  auto A{minor_diagonal<double, Dim>(1.0)};
+  A(0, 0, 1, 1) = 0.1 + 0.2;
+  A(1, 1, 0, 0) = 1.0;
+  A(1, 1, 1, 1) = 0.3;
+  auto const A_inv{tmech::try_inv(A)};
+  ASSERT_TRUE(A_inv.has_value());
+  EXPECT_GT(std::abs((*A_inv)(0, 0, 0, 0)), 1e15);
+  EXPECT_TRUE(std::isfinite((*A_inv)(0, 0, 0, 0)));
+  expect_identical<double, Dim>(*A_inv, t4<double, Dim>{tmech::inv(A)});
+}
+
+// a 1x1x1x1 tensor takes the closed form, with the same pivot boundary
+template <typename T> void dimension_one() {
+  using limits = std::numeric_limits<T>;
+  using s13 = tmech::sequence<1, 3>;
+  using s24 = tmech::sequence<2, 4>;
+  using sn = tmech::sequence<1, 2, 3, 4>;
+  t4<T, 1> A;
+  for (T const p : {T(0), -T(0), limits::denorm_min(), limits::quiet_NaN()}) {
+    A(0, 0, 0, 0) = p;
+    EXPECT_FALSE(tmech::try_inv(A).has_value()) << p;
+    EXPECT_FALSE(tmech::try_inv(A, s13(), s24()).has_value()) << p;
+    EXPECT_FALSE(tmech::try_invf(A).has_value()) << p;
+    EXPECT_FALSE(tmech::try_invf(A, sn()).has_value()) << p;
+  }
+  A(0, 0, 0, 0) = T(4);
+  for (auto const &A_inv : {tmech::try_inv(A), tmech::try_inv(A, s13(), s24()),
+                            tmech::try_invf(A), tmech::try_invf(A, sn())}) {
+    ASSERT_TRUE(A_inv.has_value());
+    EXPECT_EQ(T(0.25), (*A_inv)(0, 0, 0, 0));
+  }
+}
+
+} // namespace try_inverse
+
+TEST(gtest, try_inv_near_singular_is_inverted) {
+  try_inverse::near_singular<2>();
+  try_inverse::near_singular<3>();
+}
+
+TEST(gtest, try_inv_dim1) {
+  try_inverse::dimension_one<double>();
+  try_inverse::dimension_one<float>();
+}
+
+TEST(gtest, try_inv_pivot_boundary) {
+  try_inverse::pivot_boundary<double, 2>();
+  try_inverse::pivot_boundary<double, 3>();
+  try_inverse::pivot_boundary<float, 2>();
+  try_inverse::pivot_boundary<float, 3>();
+}
+
+TEST(gtest, try_inv_singular_and_regular) {
+  try_inverse::singular_and_regular<double, 2>();
+  try_inverse::singular_and_regular<double, 3>();
+  try_inverse::singular_and_regular<float, 2>();
+  try_inverse::singular_and_regular<float, 3>();
+}
+
 // --- second derivative of isotropic tensor functions at every eigenvalue multiplicity (issue #40) ---
 namespace second_derivative {
 template <std::size_t Dim> using t2 = tmech::tensor<double, Dim, 2>;
@@ -4119,6 +4662,87 @@ TEST(gtest, symdiff_experimental_newton_solver_zero_pivot) {
 // polar decomposition
 // derivatives polar decomposition
 
+// compound assignment whose right hand side reads the assigned tensor
+template <typename TensorA, typename TensorB>
+void expect_tensor_identical(TensorA const &actual, TensorB const &expected) {
+  for (std::size_t i{0}; i < TensorA::size(); ++i) {
+    EXPECT_EQ(actual.raw_data()[i], expected.raw_data()[i]) << "entry " << i;
+  }
+}
+
+template <typename T, std::size_t Dim, std::size_t Rank>
+void check_mul_assign() {
+  using Tensor = tmech::tensor<T, Dim, Rank>;
+  Tensor const a{tmech::randn<T, Dim, Rank>()};
+  tmech::tensor<T, Dim, 2> const b{tmech::randn<T, Dim, 2>()};
+
+  auto check = [&](auto const &rhs) {
+    Tensor const expected{tmech::eval(a * rhs)};
+    Tensor c{a};
+    c *= rhs;
+    expect_tensor_identical(c, expected);
+  };
+  check(b);
+  check(b + b);
+  check(tmech::trans(b));
+  check(b * b);
+  tmech::tensor<T, Dim, 2> data{b};
+  tmech::adaptor<T, Dim, 2, tmech::full<Dim>> const view(data.raw_data());
+  check(view);
+
+  Tensor c{a};
+  c *= tmech::eye<T, Dim, 2>();
+  expect_tensor_identical(c, a);
+
+  if constexpr (Rank == 2) {
+    Tensor const square{tmech::eval(a * a)};
+    c = a;
+    c *= c;
+    expect_tensor_identical(c, square);
+
+    Tensor const with_trans{tmech::eval(a * tmech::trans(a))};
+    c = a;
+    c *= tmech::trans(c);
+    expect_tensor_identical(c, with_trans);
+  }
+}
+
+template <typename T, std::size_t Dim, std::size_t Rank>
+void check_add_sub_assign_contraction() {
+  using Tensor = tmech::tensor<T, Dim, Rank>;
+  Tensor const a{tmech::randn<T, Dim, Rank>()};
+  tmech::tensor<T, Dim, 2> const b{tmech::randn<T, Dim, 2>()};
+
+  Tensor const ab{tmech::eval(a * b)};
+  Tensor const sum{a + ab};
+  Tensor c{a};
+  c += c * b;
+  expect_tensor_identical(c, sum);
+
+  Tensor const ba{tmech::eval(b * a)};
+  Tensor const difference{a - ba};
+  c = a;
+  c -= b * c;
+  expect_tensor_identical(c, difference);
+}
+
+#define compound_assign_alias(ValueType, Dim)                                  \
+  TEST(gtest, mul_assign_##ValueType##_##Dim) {                                \
+    check_mul_assign<ValueType, Dim, 2>();                                     \
+    check_mul_assign<ValueType, Dim, 4>();                                     \
+  }                                                                            \
+  TEST(gtest, add_sub_assign_contraction_##ValueType##_##Dim) {                \
+    check_add_sub_assign_contraction<ValueType, Dim, 2>();                     \
+    check_add_sub_assign_contraction<ValueType, Dim, 4>();                     \
+  }
+
+compound_assign_alias(double, 1);
+compound_assign_alias(double, 2);
+compound_assign_alias(double, 3);
+compound_assign_alias(float, 1);
+compound_assign_alias(float, 2);
+compound_assign_alias(float, 3);
+
 // cof and adj of a 1x1 tensor are [1], including a singular one
 TEST(gtest, cofAdjDim1) {
   for (double const v : {2.0, -3.0, 0.0}) {
@@ -4148,6 +4772,88 @@ TEST(gtest, cofAdjDim2And3Values) {
   adj3 = {24, -12, -2, 5, 3, -5, -4, 2, 4};
   EXPECT_EQ(true, tmech::almost_equal(tmech::cof(b), cof3, 1e-14));
   EXPECT_EQ(true, tmech::almost_equal(tmech::adj(b), adj3, 1e-14));
+}
+
+// det and inv of a 1x1 tensor, plain, expression and rank-4 arguments
+TEST(gtest, detInvDim1) {
+  for (double const v : {2.0, -3.0}) {
+    tmech::tensor<double, 1, 2> a, b;
+    a(0, 0) = v;
+    EXPECT_EQ(v, tmech::det(a));
+    EXPECT_EQ(2 * v, tmech::det(a + a));
+    b = tmech::inv(a);
+    EXPECT_DOUBLE_EQ(1 / v, b(0, 0));
+    b = tmech::inv(a + a);
+    EXPECT_DOUBLE_EQ(1 / (2 * v), b(0, 0));
+    b = tmech::invf(a);
+    EXPECT_DOUBLE_EQ(1 / v, b(0, 0));
+
+    tmech::tensor<double, 1, 4> A, B;
+    A(0, 0, 0, 0) = v;
+    B = tmech::inv(A);
+    EXPECT_DOUBLE_EQ(1 / v, B(0, 0, 0, 0));
+    B = tmech::invf(A);
+    EXPECT_DOUBLE_EQ(1 / v, B(0, 0, 0, 0));
+    B = tmech::inv(A, tmech::sequence<1, 3>(), tmech::sequence<2, 4>());
+    EXPECT_DOUBLE_EQ(1 / v, B(0, 0, 0, 0));
+  }
+}
+
+// a singular tensor is a precondition violation, as in 2D and 3D
+TEST(gtest, invDim1Singular) {
+  tmech::tensor<double, 1, 2> a, b;
+  a(0, 0) = 0;
+  EXPECT_DEBUG_DEATH(b = tmech::inv(a), "");
+#ifdef NDEBUG
+  EXPECT_TRUE(std::isinf(b(0, 0)));
+#endif
+}
+
+TEST(gtest, detInvDim2And3Values) {
+  tmech::tensor<double, 2, 2> a, inv2, r2;
+  a = {1, 2, 3, 4};
+  inv2 = {-2, 1, 1.5, -0.5};
+  EXPECT_DOUBLE_EQ(-2, tmech::det(a));
+  r2 = tmech::inv(a);
+  EXPECT_EQ(true, tmech::almost_equal(r2, inv2, 1e-14));
+  tmech::tensor<double, 3, 2> b, inv3, r3;
+  b = {1, 2, 3, 0, 4, 5, 1, 0, 6};
+  inv3 = {24, -12, -2, 5, 3, -5, -4, 2, 4};
+  inv3 = inv3 / 22.;
+  EXPECT_DOUBLE_EQ(22, tmech::det(b));
+  r3 = tmech::inv(b);
+  EXPECT_EQ(true, tmech::almost_equal(r3, inv3, 1e-14));
+}
+
+TEST(gtest, symdiffDim1) {
+  symdiff::variable<tmech::tensor<double, 1, 2>, 0> X;
+  tmech::tensor<double, 1, 2> a;
+  a(0, 0) = 2;
+  auto const data = std::make_tuple(a);
+
+  EXPECT_DOUBLE_EQ(2, tmech::det(X)(data));
+
+  auto const det = [](auto const &t) { return tmech::det(t); };
+  auto const d_det = symdiff::derivative<1>(tmech::det(X), X)(data);
+  EXPECT_EQ(true, tmech::almost_equal(tmech::num_diff_central(det, a), d_det, 1e-8));
+
+  auto const inv = [](auto const &t) { return tmech::inv(t); };
+  auto const d_inv = symdiff::derivative<1>(tmech::inv(X), X)(data);
+  EXPECT_EQ(true, tmech::almost_equal(
+                      tmech::num_diff_central<tmech::sequence<1, 2, 3, 4>>(inv, a),
+                      d_inv, 1e-8));
+
+  auto const cof = [](auto const &t) { return tmech::cof(t); };
+  auto const d_cof = symdiff::derivative<1>(tmech::cof(X), X)(data);
+  EXPECT_EQ(true, tmech::almost_equal(
+                      tmech::num_diff_central<tmech::sequence<1, 2, 3, 4>>(cof, a),
+                      d_cof, 1e-8));
+
+  auto const adj = [](auto const &t) { return tmech::adj(t); };
+  auto const d_adj = symdiff::derivative<1>(tmech::adj(X), X)(data);
+  EXPECT_EQ(true, tmech::almost_equal(
+                      tmech::num_diff_central<tmech::sequence<1, 2, 3, 4>>(adj, a),
+                      d_adj, 1e-8));
 }
 
 #endif // TST_GTEST_H

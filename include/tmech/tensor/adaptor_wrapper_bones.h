@@ -39,6 +39,14 @@ public:
     /// Assigns the values of `__other`; the view keeps pointing to its own data.
     constexpr inline auto const& operator=(adaptor const& __other)noexcept;
 
+    /**
+      * \brief Assigns a tensor expression to the viewed data.
+      *
+      * \warning A contraction may write straight into the viewed data. If the right-hand
+      * side of a contraction reads that data (through this adaptor or another view of it),
+      * wrap the right-hand side in tmech::eval, e.g. `o = tmech::eval(s*o)`.
+      * Otherwise the result is wrong.
+      */
     template<typename _Derived>
     constexpr inline auto const& operator=(tensor_base<_Derived> const& tensor_base)noexcept;
 

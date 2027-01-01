@@ -12,6 +12,15 @@
 #ifndef TMECH_CONTRACTION_STACK_LIMIT
 // Largest contraction result, in bytes, kept inside the expression object; a larger
 // result that is read element-wise (e.g. in o += dcontract(A, B)) goes to the heap.
+//
+// - The limit covers only the result. Temporaries for lazy or permuted operands
+//   (dcontract(A + B, C)) stay on the stack at any size.
+// - The limit changes the layout of the contraction expression, so every translation
+//   unit of a program must see the same value.
+// - The heap buffer is allocated in noexcept functions: running out of memory ends in
+//   std::terminate.
+// - An expression object belongs to one thread. Threads that evaluate the same
+//   expression object element-wise race on its buffer.
 #define TMECH_CONTRACTION_STACK_LIMIT 16384
 #endif
 
@@ -52,7 +61,11 @@ public:
         }
         return *_data;
     }
-    inline _Tensor const& get()const noexcept{return *_data;}
+    // Only valid after evaluate(): the non-const get() allocates the buffer.
+    inline _Tensor const& get()const noexcept{
+        assert(_data && "contraction result read before it was evaluated");
+        return *_data;
+    }
 private:
     std::unique_ptr<_Tensor> _data;
 };

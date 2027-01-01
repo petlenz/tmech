@@ -1,6 +1,8 @@
 // Copyright (c) 2025-2026 Peter Lenz. BSD-3-Clause; see LICENSE.
 #include <tmech/tmech.h>
 #include <gtest/gtest.h>
+#include <cmath>
+#include <limits>
 #include <vector>
 
 namespace {
@@ -24,7 +26,7 @@ template <std::size_t Dim> void check_decomposition(double separation) {
     const auto d = tmech::eigen_decomposition(tmech::sym(A)).decompose_ascending();
     tmech::tensor<double, Dim, 2> rebuilt;
     for (std::size_t i=0; i<Dim; ++i) {
-        if(i) EXPECT_LE(d.eigenvalues[i-1], d.eigenvalues[i]);
+        if(i) { EXPECT_LE(d.eigenvalues[i-1], d.eigenvalues[i]); }
         EXPECT_NEAR(tmech::norm(d.eigenvectors[i]), 1., 1e-13);
         const tmech::tensor<double, Dim, 1> residual(symmetric*d.eigenvectors[i]-d.eigenvalues[i]*d.eigenvectors[i]);
         EXPECT_LT(tmech::norm(residual), 1e-12);
@@ -359,4 +361,89 @@ TEST(SpectralNumerical, UserDividedDifferenceKernelIsUsed) {
     EXPECT_EQ(KernelLog::kernel_calls, 9u);
     const tmech::tensor<double,3,4> native{tmech::log(A).derivative()};
     EXPECT_LT(tmech::norm(tmech::tensor<double,3,4>{custom-native}), 1e-15*tmech::norm(native));
+}
+
+namespace {
+template <typename Tensor> bool all_nan(Tensor const& t) {
+    for (std::size_t k = 0; k < t.size(); ++k)
+        if (!std::isnan(t.raw_data()[k])) return false;
+    return true;
+}
+
+// Symmetric positive definite with distinct eigenvalues, so log and its derivatives are finite.
+template <typename T, std::size_t Dim> tmech::tensor<T, Dim, 2> spd_matrix() {
+    tmech::tensor<T, Dim, 2> A;
+    if constexpr (Dim == 2) {
+        A(0,0) = T(4); A(1,1) = T(5); A(0,1) = A(1,0) = T(1);
+    } else {
+        A(0,0) = T(4); A(1,1) = T(5); A(2,2) = T(6);
+        A(0,1) = A(1,0) = T(1); A(0,2) = A(2,0) = T(.5); A(1,2) = A(2,1) = T(-.75);
+    }
+    return A;
+}
+
+// Every eigen entry point gives NaN, never a finite value, for a non-finite input.
+template <typename T, std::size_t Dim> void expect_nan_eigenpairs(tmech::tensor<T, Dim, 2> const& A) {
+    auto eig = tmech::eigen_decomposition(A);
+    eig.decompose();
+    for (std::size_t k = 0; k < Dim; ++k) {
+        EXPECT_TRUE(std::isnan(eig.eigenvalues()[k]));
+        EXPECT_TRUE(all_nan(eig.eigenvectors()[k]));
+    }
+    const auto ascending = tmech::eigen_decomposition(A).decompose_ascending();
+    for (std::size_t k = 0; k < Dim; ++k) {
+        EXPECT_TRUE(std::isnan(ascending.eigenvalues[k]));
+        EXPECT_TRUE(all_nan(ascending.eigenvectors[k]));
+    }
+    auto basis = tmech::eigen_decomposition(A);
+    basis.decompose_eigenbasis();
+    for (std::size_t k : basis.non_repeated_eigenvalues_index())
+        EXPECT_TRUE(all_nan(tmech::tensor<T, Dim, 2>{basis.eigenbasis()[k]}));
+    for (std::size_t k = 0; k < Dim; ++k)
+        EXPECT_TRUE(all_nan(basis.projectors()[k]));
+    auto f = tmech::log(A);
+    EXPECT_TRUE(all_nan(tmech::tensor<T, Dim, 2>{f}));
+    EXPECT_TRUE(all_nan(tmech::tensor<T, Dim, 4>{f.derivative()}));
+    EXPECT_TRUE(all_nan(tmech::tensor<T, Dim, 6>{f.second_derivative()}));
+    EXPECT_TRUE(all_nan(f.template derivative<3>()));
+    auto polar = tmech::polar_decomposition(A);
+    EXPECT_TRUE(all_nan(tmech::tensor<T, Dim, 2>{polar.R()}));
+    EXPECT_TRUE(all_nan(tmech::tensor<T, Dim, 2>{polar.U()}));
+    EXPECT_TRUE(all_nan(tmech::tensor<T, Dim, 2>{polar.V()}));
+}
+
+// A non-finite value in each single position and in each symmetric pair of positions.
+template <typename T, std::size_t Dim> void check_nonfinite_positions() {
+    const auto finite = spd_matrix<T, Dim>();
+    ASSERT_FALSE(all_nan(tmech::tensor<T, Dim, 4>{tmech::log(finite).derivative()}));
+    for (T bad : {std::numeric_limits<T>::quiet_NaN(), std::numeric_limits<T>::infinity(),
+                  -std::numeric_limits<T>::infinity()}) {
+        for (std::size_t i = 0; i < Dim; ++i) {
+            for (std::size_t j = 0; j < Dim; ++j) {
+                SCOPED_TRACE(::testing::Message() << "Dim " << Dim << " entry (" << i << "," << j << ") = " << bad);
+                auto single = finite;
+                single(i, j) = bad;
+                expect_nan_eigenpairs(single);
+                auto pair = finite;
+                pair(i, j) = pair(j, i) = bad;
+                expect_nan_eigenpairs(pair);
+            }
+        }
+    }
+}
+} // namespace
+
+TEST(SpectralNumerical, NanOffDiagonalGivesNanEigenpairs) {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const tmech::tensor<double,3,2> A3{1., nan, 0., nan, 2., 0., 0., 0., 3.};
+    expect_nan_eigenpairs(A3);
+    const tmech::tensor<double,2,2> A2{1., nan, nan, 2.};
+    expect_nan_eigenpairs(A2);
+}
+
+TEST(SpectralNumerical, NonfiniteEntryInEveryPositionGivesNanEigenpairs) {
+    check_nonfinite_positions<double, 2>();
+    check_nonfinite_positions<double, 3>();
+    check_nonfinite_positions<float, 2>();
+    check_nonfinite_positions<float, 3>();
 }

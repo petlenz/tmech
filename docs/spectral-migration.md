@@ -138,5 +138,5 @@ code.
 
 - NumSim Codegen `include/numsim_codegen/runtime/spectral.h`
   (source revision `39b05bd`).
-- NumSim CAS `include/numsim_cas/tensor/data/tensor_data_isotropic.h` and
+- TensCAS (then named numsim-cas) `include/numsim_cas/tensor/data/tensor_data_isotropic.h` and
   `spectral_decomposition_cache.h` (source revision `ff06ab2`).

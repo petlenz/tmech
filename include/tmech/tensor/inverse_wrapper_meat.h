@@ -14,6 +14,18 @@ namespace detail {
 // inverse_wrapper_base — shared LU / direct inversion routines
 //==========================================================================
 
+// True if 1/__pivot is finite, i.e. |__pivot| > 2^-max_exponent = min()/4.
+// Tests the pivot, not the reciprocal, so -ffast-math cannot drop it.
+template <typename _ValueType>
+constexpr inline bool inverse_wrapper_base<_ValueType>::invertible_pivot(
+    value_type const __pivot) noexcept {
+  const value_type bound(std::numeric_limits<value_type>::min() /
+                         safe_cast<value_type>(4));
+  const value_type abs_pivot(
+      __pivot >= safe_cast<value_type>(0) ? __pivot : -__pivot);
+  return abs_pivot > bound;
+}
+
 // LU decomposition with partial (row) pivoting. The permutation
 // vector __P stores the row that landed at position i after swaps —
 // so __P[i] is the source row in the original matrix. Doolittle
@@ -36,10 +48,10 @@ namespace detail {
 //       the inverse. With pivoting the largest |Voigt[k,0]| row is
 //       swapped in first and the multiplier collapses to O(1).
 //
-// Singular matrix: if no nonzero pivot exists in column i from row i
-// down, piv stays at i and the division by __A[i*Rows+i] below
-// produces +Inf / NaN. Callers must ensure the matrix is invertible;
-// there is no in-band error signal.
+// Singular matrix: returns false if the reciprocal of any pivot is not
+// finite (a zero, a NaN, or a subnormal too small to be inverted). The
+// factorization still runs to completion, so inv() keeps producing
+// +Inf / NaN in that case.
 template <typename _ValueType>
 template <std::size_t Rows>
 constexpr auto inverse_wrapper_base<_ValueType>::lu_detail(
@@ -47,6 +59,7 @@ constexpr auto inverse_wrapper_base<_ValueType>::lu_detail(
   for (std::size_t i{0}; i < Rows; ++i) {
     __P[i] = i;
   }
+  bool regular{true};
   for (std::size_t i{0}; i < Rows; ++i) {
     // Find the row k in i..Rows-1 with the largest |__A[k,i]| and
     // swap it into position i.
@@ -76,6 +89,7 @@ constexpr auto inverse_wrapper_base<_ValueType>::lu_detail(
     }
 
     const value_type Akk = safe_cast<value_type>(1.0) / __A[i * Rows + i];
+    regular = regular && invertible_pivot(__A[i * Rows + i]);
     for (std::size_t j{i + 1}; j < Rows; ++j) {
       const_cast<value_type &>(__A[j * Rows + i]) *= Akk;
     }
@@ -87,6 +101,7 @@ constexpr auto inverse_wrapper_base<_ValueType>::lu_detail(
       }
     }
   }
+  return regular;
 }
 
 // Solve A · X = I for X = inv(A), where PA = LU with __P from
@@ -229,10 +244,18 @@ constexpr inline auto inverse_wrapper<_Tensor, _Sequences...>::evaluate(_Result 
 
 template <typename _Tensor, typename ..._Sequences>
 template<typename _Result>
+constexpr inline auto inverse_wrapper<_Tensor, _Sequences...>::try_evaluate(_Result const& __result)noexcept{
+    static_assert(rank() == 4, "inverse_wrapper::try_evaluate: only for rank-4 tensors");
+    return evaluate_imp(__result);
+}
+
+template <typename _Tensor, typename ..._Sequences>
+template<typename _Result>
 constexpr inline auto inverse_wrapper<_Tensor, _Sequences...>::evaluate_imp(_Result const& __result)noexcept{
     if constexpr (rank() == 4){
-        if constexpr (std::tuple_size_v<_Tuple> == 2){
-            voigt_rank_4(__result);
+        // a 1x1x1x1 tensor has no Voigt form and is inverted as a full one
+        if constexpr (std::tuple_size_v<_Tuple> == 2 && dimension() != 1){
+            return voigt_rank_4(__result);
         }else{
             //full
             //convert to <1,2,3,4>
@@ -249,7 +272,7 @@ constexpr inline auto inverse_wrapper<_Tensor, _Sequences...>::evaluate_imp(_Res
             }
 
             //determine inv
-            evaluate_imp(__result.raw_data(), data_local.raw_data());
+            const bool regular{evaluate_imp(__result.raw_data(), data_local.raw_data())};
 
             if constexpr (std::tuple_size_v<_Tuple> == 1){
                 using sequence = std::tuple_element_t<0, _Tuple>;
@@ -257,6 +280,7 @@ constexpr inline auto inverse_wrapper<_Tensor, _Sequences...>::evaluate_imp(_Res
                     const_cast<_Result&>(__result).template change_basis_view<sequence>() = eval(__result);
                 }
             }
+            return regular;
         }
     }else if constexpr (rank() == 2){
         constexpr auto HasRawData{is_detected<has_raw_data, data_type_tensor>::value};
@@ -308,7 +332,7 @@ constexpr inline auto inverse_wrapper<_Tensor, _Sequences...>::voigt_rank_4(_Res
     }
 
     //determine inv
-    evaluate_imp(_ptr_inv, _ptr);
+    const bool regular{evaluate_imp(_ptr_inv, _ptr)};
 
     //convert back last three columns due to symmetry
     for(std::size_t i{0}; i<SIZE; ++i){
@@ -324,6 +348,7 @@ constexpr inline auto inverse_wrapper<_Tensor, _Sequences...>::voigt_rank_4(_Res
     }else{
         const_cast<_Result&>(__result).template change_basis_view<sequence>() = adap;
     }
+    return regular;
 }
 
 template <typename _Tensor, typename ..._Sequences>
@@ -332,22 +357,27 @@ constexpr inline auto inverse_wrapper<_Tensor, _Sequences...>::evaluate_imp(valu
     constexpr auto RANK{rank()};
 
     if constexpr (DIM == 1){
+      // rank 4 reports like its LU path, so try_inv must not assert
+      if constexpr (RANK == 2) {
+        assert(__data[0] != value_type{} && "inv(): singular 1x1 tensor (value is zero)");
+      }
+      const bool regular{inv_base::invertible_pivot(__data[0])};
       const_cast<value_type &>(__result[0]) =
           safe_cast<value_type>(1.) / __data[0];
-      return;
+      return regular;
     }
 
     if constexpr (RANK == 2) {
         if constexpr (DIM == 2) {
           inv_base::invert_2_2(const_cast<value_type *>(__result), __data[0],
                                __data[1], __data[2], __data[3]);
-          return;
+          return true;
         }
         if constexpr (DIM == 3) {
           inv_base::invert_3_3(const_cast<value_type *>(__result), __data[0],
                                __data[1], __data[2], __data[3], __data[4],
                                __data[5], __data[6], __data[7], __data[8]);
-          return;
+          return true;
         }
     }
 
@@ -355,16 +385,20 @@ constexpr inline auto inverse_wrapper<_Tensor, _Sequences...>::evaluate_imp(valu
         if constexpr (std::tuple_size_v<_Tuple> != 2){
             //full
             std::size_t P_perm[DIM * DIM];
-            inv_base::template lu_detail<DIM * DIM>(__data, P_perm);
+            const bool regular{
+                inv_base::template lu_detail<DIM * DIM>(__data, P_perm)};
             inv_base::template inv_lu<DIM * DIM>(
                 const_cast<value_type *>(__result), __data, P_perm);
+            return regular;
         }else{
           // minor symmetric
           constexpr size_type SIZE{(dimension() == 2 ? 3 : 6)};
           std::size_t P_perm[SIZE];
-          inv_base::template lu_detail<SIZE>(__data, P_perm);
+          const bool regular{
+              inv_base::template lu_detail<SIZE>(__data, P_perm)};
           inv_base::template inv_lu<SIZE>(const_cast<value_type *>(__result),
                                           __data, P_perm);
+          return regular;
         }
     }
 }
@@ -420,12 +454,20 @@ inverse_wrapper<_Tensor>::evaluate(_Result const &__result) noexcept {
 template <typename _Tensor>
 template <typename _Result>
 constexpr inline auto
+inverse_wrapper<_Tensor>::try_evaluate(_Result const &__result) noexcept {
+  static_assert(rank() == 4, "inverse_wrapper::try_evaluate: only for rank-4 tensors");
+  return evaluate_imp(__result);
+}
+
+template <typename _Tensor>
+template <typename _Result>
+constexpr inline auto
 inverse_wrapper<_Tensor>::evaluate_imp(_Result const &__result) noexcept {
   if constexpr (rank() == 4) {
     // Full rank-4 inverse (no Voigt, no basis change)
     tmech::tensor<value_type, dimension(), rank()> data_local;
     data_local = tensor_data;
-    evaluate_imp(__result.raw_data(), data_local.raw_data());
+    return evaluate_imp(__result.raw_data(), data_local.raw_data());
   } else if constexpr (rank() == 2) {
     constexpr auto HasRawData{
         is_detected<has_raw_data, data_type_tensor>::value};
@@ -447,31 +489,38 @@ inverse_wrapper<_Tensor>::evaluate_imp(value_type const *__result,
   constexpr auto RANK{rank()};
 
   if constexpr (DIM == 1) {
+    // rank 4 reports like its LU path, so try_inv must not assert
+    if constexpr (RANK == 2) {
+      assert(__data[0] != value_type{} && "inv(): singular 1x1 tensor (value is zero)");
+    }
+    const bool regular{inv_base::invertible_pivot(__data[0])};
     const_cast<value_type &>(__result[0]) =
         safe_cast<value_type>(1.) / __data[0];
-    return;
+    return regular;
   }
 
   if constexpr (RANK == 2) {
     if constexpr (DIM == 2) {
       inv_base::invert_2_2(const_cast<value_type *>(__result), __data[0],
                            __data[1], __data[2], __data[3]);
-      return;
+      return true;
     }
     if constexpr (DIM == 3) {
       inv_base::invert_3_3(const_cast<value_type *>(__result), __data[0],
                            __data[1], __data[2], __data[3], __data[4],
                            __data[5], __data[6], __data[7], __data[8]);
-      return;
+      return true;
     }
   }
 
   if constexpr (RANK == 4) {
     // Always full LU — no sequences means no Voigt
     std::size_t P_perm[DIM * DIM];
-    inv_base::template lu_detail<DIM * DIM>(__data, P_perm);
+    const bool regular{
+        inv_base::template lu_detail<DIM * DIM>(__data, P_perm)};
     inv_base::template inv_lu<DIM * DIM>(const_cast<value_type *>(__result),
                                          __data, P_perm);
+    return regular;
   }
 }
 

@@ -14,6 +14,7 @@
 
 #include <cmath>
 #include <math.h>
+#include <cstdint>
 #include <cstdlib>
 #include <iostream>
 #include <iomanip>
@@ -26,6 +27,7 @@
 #include <functional>
 #include <tuple>
 #include <optional>
+#include <limits>
 #include <type_traits>
 #include <any>
 #include <map>

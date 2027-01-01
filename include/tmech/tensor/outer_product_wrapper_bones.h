@@ -10,6 +10,31 @@
 
 namespace detail {
 
+// True when the (0-based) positions of both operands together are a permutation
+// of the result's positions, so every result entry is written exactly once.
+template <std::size_t _Rank, std::size_t ..._PosLHS, std::size_t ..._PosRHS>
+constexpr inline bool outer_product_is_permutation(sequence<_PosLHS...>, sequence<_PosRHS...>)noexcept{
+    constexpr std::size_t positions[]{_PosLHS..., _PosRHS...};
+    if(sizeof...(_PosLHS) + sizeof...(_PosRHS) != _Rank){
+        return false;
+    }
+    bool seen[_Rank]{};
+    for(std::size_t p : positions){
+        if(p >= _Rank || seen[p]){
+            return false;
+        }
+        seen[p] = true;
+    }
+    return true;
+}
+
+// True when both operands allow flat reads, the sequences are a permutation of the
+// result's indices and the result exposes flat storage to write into.
+template <typename _Result, typename _LHS, typename _RHS, typename _SeqLHS, typename _SeqRHS>
+inline constexpr bool outer_product_is_flat_v = is_direct_assignable_v<_LHS> && is_direct_assignable_v<_RHS>
+        && outer_product_is_permutation<_LHS::rank() + _RHS::rank()>(_SeqLHS(), _SeqRHS())
+        && ::tmech_detail::is_detected<has_raw_data, _Result&>::value;
+
 template <typename _LHS, typename _RHS, typename _SequenceLHS, typename _SequenceRHS>
 class outer_product_wrapper : public tensor_base<outer_product_wrapper<_LHS, _RHS, _SequenceLHS, _SequenceRHS>>
 {
@@ -47,7 +72,25 @@ public:
 
     constexpr inline auto evaluate()noexcept;
 
+    // evaluate(result) below writes every entry, so a new result need not be zeroed first
+    static constexpr bool evaluate_writes_all{true};
+
+    /// Writes the product straight into the flat storage of the result.
+    template<typename _Result, std::enable_if_t<outer_product_is_flat_v<_Result, data_type_LHS, data_type_RHS, sequence_lhs, sequence_rhs>> * = nullptr>
+    constexpr inline auto evaluate(_Result & __result)noexcept{
+        evaluate_flat<void>(__result);
+    }
+
+    /// Applies result = _Op::apply(result, product) in place, used by tensor::operator+= and -=.
+    template<typename _Op, typename _Result, std::enable_if_t<outer_product_is_flat_v<_Result, data_type_LHS, data_type_RHS, sequence_lhs, sequence_rhs>> * = nullptr>
+    constexpr inline auto evaluate_compound(_Result & __result)noexcept{
+        evaluate_flat<_Op>(__result);
+    }
+
 private:
+    template<typename _Op, typename _Result>
+    constexpr inline auto evaluate_flat(_Result & __result)noexcept;
+
     _LHS lhs;
     _RHS rhs;
 };
