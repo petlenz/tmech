@@ -331,6 +331,42 @@ template <std::size_t ... _Idx> struct sequence {
 
 namespace detail {
 
+// std::isfinite that still works under -ffinite-math-only, where the compiler may fold
+// std::isfinite or a bit test of a value: the exponent bits go through a volatile.
+template <typename T>
+inline bool finite_value(T const& value) noexcept {
+#if defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__
+  constexpr int digits{std::numeric_limits<T>::digits};
+  constexpr int max_exponent{std::numeric_limits<T>::max_exponent};
+  if constexpr ((digits == 24 && max_exponent == 128 && sizeof(T) == 4) ||
+                (digits == 53 && max_exponent == 1024 && sizeof(T) == 8)) {
+    // binary32 or binary64, also a long double that is binary64.
+    using bits_type = std::conditional_t<sizeof(T) == 4, std::uint32_t, std::uint64_t>;
+    constexpr bits_type exponent{static_cast<bits_type>(~bits_type{0} >> 1 >> (digits - 1) << (digits - 1))};
+    bits_type bits;
+    std::memcpy(&bits, &value, sizeof(bits));
+    volatile bits_type const opaque{bits};
+    return (opaque & exponent) != exponent;
+  } else if constexpr ((digits == 64 || digits == 113) && max_exponent == 16384) {
+    // x87 extended or binary128 long double: the sign and the 15-bit exponent share the
+    // 16-bit word at byte 8 (x87) or at the top (binary128) on little-endian targets.
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    constexpr std::size_t offset{0};
+#else
+    constexpr std::size_t offset{digits == 64 ? 8 : sizeof(T) - 2};
+#endif
+    std::uint16_t bits;
+    std::memcpy(&bits, reinterpret_cast<unsigned char const*>(&value) + offset, sizeof(bits));
+    volatile std::uint16_t const opaque{bits};
+    return (opaque & 0x7fffu) != 0x7fffu;
+  } else {
+    return std::isfinite(value);
+  }
+#else
+  return std::isfinite(value);
+#endif
+}
+
 template <typename T, std::size_t Size, bool Enable>
 struct get_tensor_array_type;
 

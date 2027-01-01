@@ -73,7 +73,7 @@ inline auto confluent_divided_difference(Function const& function, Points points
     if (points.empty())
         throw std::invalid_argument("a divided difference needs at least one point");
     for (const Value point : points)
-        if (!std::isfinite(point))
+        if (!detail::finite_value(point))
             throw std::invalid_argument("divided difference points must be finite");
     std::sort(points.begin(), points.end());
     return detail::sorted_confluent_divided_difference(function, points.data(), points.size());

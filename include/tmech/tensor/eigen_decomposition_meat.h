@@ -245,28 +245,6 @@ eigen_decomposition_base<_Tensor, _Derived>::evaluate_eigenbasis() noexcept {
   }
 }
 
-// Under -ffinite-math-only the compiler may assume every floating-point value is finite and fold
-// std::isfinite or a bit test of such a value, so read the bits from memory through a volatile.
-template <typename _Tensor, typename _Derived>
-inline bool eigen_decomposition_base<_Tensor, _Derived>::finite_entry(
-    value_type const *const value) noexcept {
-#if defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__
-  if constexpr (std::is_same_v<value_type, float> || std::is_same_v<value_type, double>) {
-    using bits_type = std::conditional_t<sizeof(value_type) == 4, std::uint32_t, std::uint64_t>;
-    constexpr int mantissa{std::numeric_limits<value_type>::digits - 1};
-    constexpr bits_type exponent{static_cast<bits_type>(~bits_type{0} >> 1 >> mantissa << mantissa)};
-    bits_type bits;
-    std::memcpy(&bits, value, sizeof(bits));
-    volatile bits_type const opaque{bits};
-    return (opaque & exponent) != exponent;
-  } else {
-    return std::isfinite(*value);
-  }
-#else
-  return std::isfinite(*value);
-#endif
-}
-
 // Writes a quiet NaN as a bit pattern: a NaN value may be dropped under -ffinite-math-only.
 template <typename _Tensor, typename _Derived>
 inline void eigen_decomposition_base<_Tensor, _Derived>::fill_nan(
@@ -292,7 +270,7 @@ eigen_decomposition_base<_Tensor, _Derived>::nonfinite_input() noexcept {
   _nonfinite = false;
 #ifndef TMECH_EIGEN_NO_NONFINITE_CHECK
   for (size_type i{0}; i < Dim * Dim; ++i)
-    _nonfinite = _nonfinite || !finite_entry(_data.raw_data() + i);
+    _nonfinite = _nonfinite || !detail::finite_value(_data.raw_data()[i]);
   if (_nonfinite) {
     fill_nan(_eigval.data(), Dim);
     for (size_type i{0}; i < Dim; ++i)

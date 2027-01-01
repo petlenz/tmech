@@ -68,7 +68,12 @@ add_tmech_test(tmech_spectral_numerical_test spectral_numerical.cpp)
 add_tmech_test(tmech_eigen_no_nonfinite_check_test eigen_no_nonfinite_check.cpp)
 target_compile_definitions(tmech_eigen_no_nonfinite_check_test PRIVATE TMECH_EIGEN_NO_NONFINITE_CHECK)
 
+add_tmech_test(tmech_divided_difference_finite_test divided_difference_fast_math.cpp)
+
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(tmech_divided_difference_finite_test PRIVATE -Wall -Wextra -Werror)
     add_tmech_test(tmech_eigen_fast_math_test eigen_fast_math.cpp)
     target_compile_options(tmech_eigen_fast_math_test PRIVATE -O3 -ffast-math)
+    add_tmech_test(tmech_divided_difference_fast_math_test divided_difference_fast_math.cpp)
+    target_compile_options(tmech_divided_difference_fast_math_test PRIVATE -O3 -ffast-math -Wall -Wextra -Werror)
 endif()

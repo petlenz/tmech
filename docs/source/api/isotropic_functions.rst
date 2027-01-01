@@ -47,7 +47,9 @@ operations). Dense storage still grows as ``Dim^(2+2*N)``.
 Tensor derivatives of every order are ``noexcept``: non-finite eigenvalues
 give NaN coefficients rather than exceptions. The scalar
 ``confluent_divided_difference`` validates its points and throws
-``std::invalid_argument`` for empty or non-finite input.
+``std::invalid_argument`` for empty or non-finite input. The non-finite checks
+read the exponent bits under ``-ffast-math`` / ``-ffinite-math-only``, so they
+still hold there; later arithmetic is not guaranteed under those flags.
 
 Callers with cached eigenpairs can construct the same expression without
 another eigensolve::
