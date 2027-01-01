@@ -43,6 +43,19 @@ CAS owns symbolic operations and its content cache; generated code uses these
 numerical APIs directly and needs no Codegen runtime header. No eigensolver is
 introduced.
 
+## Equal points
+
+`confluent_derivative(function, x, order)` evaluates `[f; x, ..., x]` with
+`order + 1` equal points through the path of `confluent_divided_difference`:
+the first and second divided-difference kernels (including a user
+`isotropic_divided_difference_traits<F>` specialization), then the series or
+recursive path for higher orders. The two therefore return the same bits for
+every finite `x`, function and order, so code that emits one and code that
+evaluates the other agree exactly. The guarantee holds for one tmech revision
+and one set of compiler flags. It is not made under `-ffast-math` or between
+builds with different floating-point contraction (FMA) settings. Native tensor
+derivatives are unchanged; equal eigenvalues there take the same kernels.
+
 ## Stable scalar and tensor coefficients
 
 The scalar divided-difference helper and native isotropic tensor first/second
