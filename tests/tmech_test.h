@@ -3953,7 +3953,7 @@ template <typename T, std::size_t Dim> void check_contraction_alias() {
 #undef SAFE
 #undef EVAL
 #undef TMECH_ALIAS_CHECK
-  // o *= s is affected; this is its replacement
+  // the target as left operand, outside the macros
   T2 ref, o{o0};
   ref = o0 * s;
   o = tmech::eval(o * s);

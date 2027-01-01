@@ -118,9 +118,6 @@ This holds for adaptors that view the same memory as well.
 	o = tmech::eval((o*s)*o);
 	o = tmech::eval(tmech::dcontract(tmech::otimes(a, b), o));
 
-The compound assignment ``o *= s`` is ``o = o*s`` and is affected too.
-Write ``o = tmech::eval(o*s)`` instead.
-
 Safe forms
 ~~~~~~~~~~
 

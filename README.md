@@ -236,7 +236,6 @@ A contraction (`operator*`, `dcontract`, `inner_product`) writes straight into t
 | inside a sub-expression | `o = (o+a)*o;` | `o = tmech::eval((o+a)*o);` |
 | `dcontract` | `O = tmech::dcontract(A, O);` | `O = tmech::eval(tmech::dcontract(A, O));` |
 | rank-1 target | `v = o*v;` | `v = tmech::eval(o*v);` |
-| compound assignment | `o *= s;` | `o = tmech::eval(o*s);` |
 
 The full list of affected and safe forms is in the [documentation on expressions](docs/source/api/expression.rst).
 
