@@ -39,6 +39,7 @@ for details.
    :maxdepth: 2
 
    api/install
+   api/performance
    api/changelog
 
 .. toctree::
