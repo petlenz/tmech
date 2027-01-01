@@ -21,7 +21,7 @@ process-level measurement overhead:
 |---|---|---|---|
 | **Scalar** | off | 0 | 0 |
 | **xsimd (no unroll)** | on | 0 | 0 |
-| **xsimd + unroll** | on | 16 (default) | 256 (default) |
+| **xsimd + unroll** | on | 16 | 256 (default) |
 
 ## Results
 
@@ -76,7 +76,8 @@ All measurements show cv < 2%, confirming low variance and reliable results.
 
 The tree-node counter (`tree_node_count`) walks the expression tree at compile
 time and disables fold-expression loop unrolling when the node count exceeds
-`TMECH_MAX_TREE_NODES_UNROLL` (default: 16).
+`TMECH_MAX_TREE_NODES_UNROLL` (default: 32). The measurements below were taken
+with a limit of 16.
 
 Error bars show one standard deviation.
 
@@ -96,8 +97,9 @@ Error bars show one standard deviation.
 - At **17+ nodes**, all configs converge — the guard disables unrolling, so
   `xsimd + unroll` falls back to the runtime loop, matching `xsimd (no unroll)`.
 
-The default threshold of **16** is well-placed between the 11-node crossover
-and the 17-node convergence point.
+For these expressions a limit of **16** sits between the 11-node crossover and
+the 17-node convergence point. The default is 32, so that material tangents
+with more than 16 nodes are unrolled.
 
 ## Implementation
 
