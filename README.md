@@ -217,10 +217,27 @@ int main() {
     using SeqR = tmech::sequence<1, 2>;
     C = tmech::inner_product<SeqL, SeqR>(A, B);
 
-    // use tmech::eval() to handle aliasing (when result appears in the expression)
+    // A is the target and an operand: tmech::eval() is required (see Aliasing below)
     A = tmech::eval(tmech::dcontract(B, A));
 }
 ```
+
+### Aliasing: wrap contractions in `tmech::eval`
+
+> **When the assignment target also appears on the right-hand side of a contraction, wrap the right-hand side in `tmech::eval`. Otherwise the result is silently wrong.**
+
+A contraction (`operator*`, `dcontract`, `inner_product`) writes straight into the target while it still reads its operands. No temporary is used, for performance.
+
+| Position of the target `o` | Wrong | Right |
+|---|---|---|
+| left operand | `o = o*s;` | `o = tmech::eval(o*s);` |
+| right operand | `o = s*o;` | `o = tmech::eval(s*o);` |
+| both operands | `o = o*o;` | `o = tmech::eval(o*o);` |
+| inside a sub-expression | `o = (o+a)*o;` | `o = tmech::eval((o+a)*o);` |
+| `dcontract` | `O = tmech::dcontract(A, O);` | `O = tmech::eval(tmech::dcontract(A, O));` |
+| rank-1 target | `v = o*v;` | `v = tmech::eval(o*v);` |
+
+The full list of affected and safe forms is in the [documentation on expressions](docs/source/api/expression.rst).
 
 ### Inverse
 

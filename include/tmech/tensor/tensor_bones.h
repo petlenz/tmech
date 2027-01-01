@@ -55,9 +55,24 @@ public:
       */
     constexpr inline auto const& operator=(tensor const& tensor) noexcept;
 
+    /**
+      * \brief Assigns a tensor expression.
+      *
+      * \warning A contraction writes straight into this tensor. If this tensor also
+      * appears on the right-hand side of a contraction (left, right, both operands or
+      * inside a sub-expression), wrap the right-hand side in tmech::eval, e.g.
+      * `o = tmech::eval(s*o)`. Otherwise the result is wrong.
+      */
     template<typename Derived>
     constexpr inline auto const& operator=(tensor_base<Derived> const& tensor_base) noexcept;
 
+    /**
+      * \brief Assigns a tensor expression.
+      *
+      * \warning A contraction writes straight into this tensor. If this tensor also
+      * appears on the right-hand side of a contraction, write
+      * `o = tmech::eval(s*o)`, otherwise the result is wrong.
+      */
     template<typename _Tensor,  std::enable_if_t<is_tensor_type<typename std::decay<_Tensor>::type>::value> * = nullptr>
     constexpr inline auto const& operator=(_Tensor && __tensor) noexcept;
 

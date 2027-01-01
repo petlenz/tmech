@@ -64,6 +64,9 @@ constexpr inline auto almost_equal(_TensorLHS && __tensor_lhs, _TensorRHS && __t
  *
  * @param __tensor_lhs Left hand side tensor expression.
  * @param __tensor_rhs Reft hand side tensor expression.
+ *
+ * \warning No temporary is used: if the assignment target is also an operand,
+ * write `a = tmech::eval(tmech::dcontract(tmech::otimesu(b, c), a))`, otherwise the result is wrong.
  */
 template<typename _TensorLHS, typename _TensorRHS, typename, typename>
 constexpr auto otimesu(_TensorLHS && __tensor_lhs, _TensorRHS && __tensor_rhs);
@@ -85,6 +88,9 @@ constexpr auto otimesu(_TensorLHS && __tensor_lhs, _TensorRHS && __tensor_rhs);
  *
  * @param __tensor_lhs Left hand side tensor expression.
  * @param __tensor_rhs Reft hand side tensor expression.
+ *
+ * \warning No temporary is used: if the assignment target is also an operand,
+ * write `a = tmech::eval(tmech::dcontract(tmech::otimesl(b, c), a))`, otherwise the result is wrong.
  */
 template<typename _TensorLHS, typename _TensorRHS, typename, typename>
 constexpr auto otimesl(_TensorLHS && __tensor_lhs, _TensorRHS && __tensor_rhs);
@@ -109,6 +115,9 @@ constexpr auto otimesl(_TensorLHS && __tensor_lhs, _TensorRHS && __tensor_rhs);
  *
  * @param __tensor_lhs Left hand side tensor expression.
  * @param __tensor_rhs Reft hand side tensor expression.
+ *
+ * \warning No temporary is used: if the assignment target is also an operand,
+ * write `a = tmech::eval(tmech::dcontract(tmech::otimes(b, c), a))`, otherwise the result is wrong.
  */
 template<typename _TensorLHS, typename _TensorRHS, typename, typename>
 constexpr auto otimes(_TensorLHS && __tensor_lhs, _TensorRHS && __tensor_rhs);
@@ -130,6 +139,9 @@ constexpr auto otimes(_TensorLHS && __tensor_lhs, _TensorRHS && __tensor_rhs);
  *
  * @param __tensor_lhs Left hand side tensor expression.
  * @param __tensor_rhs Reft hand side tensor expression.
+ *
+ * \warning No temporary is used: if the assignment target is also an operand,
+ * write `A = tmech::eval(tmech::dcontract(B, A))`, otherwise the result is wrong.
  */
 template<typename _TensorLHS, typename _TensorRHS, typename, typename>
 constexpr auto inline dcontract(_TensorLHS && __tensor_lhs, _TensorRHS && __tensor_rhs);
@@ -151,6 +163,9 @@ constexpr auto inline dcontract(_TensorLHS && __tensor_lhs, _TensorRHS && __tens
  *
  * @param __tensor_lhs Left hand side tensor expression.
  * @param __tensor_rhs Reft hand side tensor expression.
+ *
+ * \warning No temporary is used: if the assignment target is also an operand,
+ * write `A = tmech::eval(tmech::ddcontract(B, A))`, otherwise the result is wrong.
  */
 template<typename _TensorLHS, typename _TensorRHS, typename, typename>
 constexpr auto inline ddcontract(_TensorLHS && __tensor_lhs, _TensorRHS && __tensor_rhs);
@@ -210,6 +225,9 @@ constexpr inline auto outer_product(_TensorLHS && __tensor_lhs, _TensorRHS && __
  *
  * @param __tensor_lhs Left hand side tensor expression.
  * @param __tensor_rhs Reft hand side tensor expression.
+ *
+ * \warning No temporary is used: if the assignment target is also an operand,
+ * write `A = tmech::eval(tmech::inner_product<SeqL, SeqR>(B, A))`, otherwise the result is wrong.
  */
 template<typename _SequenceLHS, typename _SequenceRHS, typename _TensorLHS, typename _TensorRHS, typename, typename>
 constexpr inline auto inner_product(_TensorLHS && __tensor_lhs, _TensorRHS && __tensor_rhs);
