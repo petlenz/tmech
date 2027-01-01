@@ -21,22 +21,21 @@ struct gemm_kernels_medium
 {
     using size_type = std::size_t;
 
+    // ColumnsLHS == 1: result row i is the row of the RHS scaled by lhs_i
     static inline void gevm_simd(LHS const* TMECH_RESTRICT __lhs, RHS const* TMECH_RESTRICT __rhs, RESULT* TMECH_RESTRICT __result) noexcept {
         using batch_type = xsimd::batch<RESULT>;
         constexpr size_type W = batch_type::size;
-        constexpr size_type N = RowsLHS;
+        constexpr size_type N = ColumnsRHS;
 
-        for (size_type j = 0; j < ColumnsLHS; ++j) {
-            auto lhs_val = batch_type(static_cast<RESULT>(__lhs[j]));
-            const RESULT* rhs_row = __rhs + j * ColumnsRHS;
-            size_type i = 0;
-            for (; i + W <= N; i += W) {
-                auto res = batch_type::load_unaligned(__result + i);
-                res += lhs_val * batch_type::load_unaligned(rhs_row + i);
-                res.store_unaligned(__result + i);
+        for (size_type i = 0; i < RowsLHS; ++i) {
+            auto lhs_val = batch_type(static_cast<RESULT>(__lhs[i]));
+            RESULT* result_row = __result + i * ColumnsRHS;
+            size_type j = 0;
+            for (; j + W <= N; j += W) {
+                (lhs_val * batch_type::load_unaligned(__rhs + j)).store_unaligned(result_row + j);
             }
-            for (; i < N; ++i) {
-                __result[i] += __lhs[j] * rhs_row[i];
+            for (; j < N; ++j) {
+                result_row[j] = __lhs[i] * __rhs[j];
             }
         }
     }

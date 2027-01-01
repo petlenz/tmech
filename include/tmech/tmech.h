@@ -141,6 +141,7 @@ namespace tmech {
 //tensor contractions
 #include "tensor/meta_inner_product_wrapper_bones.h"
 #include "tensor/inner_product_wrapper_bones.h"
+#include "tensor/outer_product_contraction.h"
 #include "tensor/inner_product_wrapper_meat.h"
 
 //tensor products

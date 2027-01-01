@@ -84,6 +84,7 @@ set(TMECH_TENSOR_HEADER
     ${TMECH_INCLUDE_DIR}/tmech/tensor/numerical_differentiation_central_sym_wrapper_meat.h
     ${TMECH_INCLUDE_DIR}/tmech/tensor/numerical_differentiation_central_wrapper_bones.h
     ${TMECH_INCLUDE_DIR}/tmech/tensor/numerical_differentiation_central_wrapper_meat.h
+    ${TMECH_INCLUDE_DIR}/tmech/tensor/outer_product_contraction.h
     ${TMECH_INCLUDE_DIR}/tmech/tensor/outer_product_wrapper_bones.h
     ${TMECH_INCLUDE_DIR}/tmech/tensor/outer_product_wrapper_meat.h
     ${TMECH_INCLUDE_DIR}/tmech/tensor/polar_decomposition_bones.h

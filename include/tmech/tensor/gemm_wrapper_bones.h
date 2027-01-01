@@ -72,13 +72,12 @@ struct gemm_wrapper_base
         }
     }
 
+    // ColumnsLHS == 1: (RowsLHS x 1)(1 x ColumnsRHS) is the outer product of the two vectors
     static constexpr inline auto gevm(LHS const* TMECH_RESTRICT __lhs, RHS const* TMECH_RESTRICT __rhs, RESULT * TMECH_RESTRICT __result)noexcept{
         for(size_type i{0}; i<RowsLHS; ++i){
-            RESULT sum{0};
-            for(size_type j{0}; j<ColumnsLHS; ++j){
-                sum += __lhs[j]*__rhs[j*ColumnsRHS+i];
+            for(size_type j{0}; j<ColumnsRHS; ++j){
+                __result[i*ColumnsRHS+j] = __lhs[i]*__rhs[j];
             }
-            __result[i] = sum;
         }
     }
 };
@@ -183,10 +182,9 @@ public:
             gemv(__lhs, __rhs, __result);
             return;
         }
-        // GEVM — gevm_simd uses +=, needs pre-zeroing
+        // GEVM — outer product of a column and a row, writes directly
         if constexpr (ColumnsLHS == 1) {
             if constexpr (simd_supported) {
-                for (size_type i{0}; i < RowsLHS * ColumnsRHS; ++i) __result[i] = RESULT{0};
                 gevm_simd(__lhs, __rhs, __result);
                 return;
             }
