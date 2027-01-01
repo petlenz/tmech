@@ -40,3 +40,12 @@ tensors,
 
 exposing the eigenvalues :math:`\lambda_i`, eigenvectors, and the eigenbasis
 :math:`\mathbf{E}_i`, together with their derivatives.
+
+A NaN or infinite entry anywhere in the input gives NaN eigenvalues and
+eigenvectors. The check costs about 1-3 ns (33-43 instructions) per 3D
+decomposition. It reads the exponent bits under ``-ffast-math`` /
+``-ffinite-math-only``, so ``float`` and ``double`` input is still detected
+there; later arithmetic on the NaN results is not guaranteed under those flags.
+
+Define ``TMECH_EIGEN_NO_NONFINITE_CHECK`` (for the whole program) to compile the
+check out. NaN or infinite input can then give wrong, finite eigenvalues.

@@ -14,6 +14,7 @@
 
 #include <cmath>
 #include <math.h>
+#include <cstdint>
 #include <cstdlib>
 #include <iostream>
 #include <iomanip>
