@@ -44,6 +44,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Docs: the expressions page explains why a sum written as one expression is
   faster than the same sum split into several statements
   ([#69](https://github.com/petlenz/tmech/issues/69)).
+- Under `-ffast-math` / `-ffinite-math-only` the non-finite guards of the isotropic
+  divided differences and `confluent_divided_difference` were folded away, and clang
+  reported them with `-Wnan-infinity-disabled`. They now use the exponent-bit test of
+  the eigen decomposition, `detail::finite_value`, which also covers `long double`
+  (binary64, x87 and binary128), and the split `exp` form no longer overflows under
+  fast-math ([#72](https://github.com/petlenz/tmech/issues/72)).
+- Docs: the README, the expressions page and the doxygen comments state that the
+  right-hand side of a contraction must be wrapped in `tmech::eval` when the target is
+  also an operand (`o = tmech::eval(s*o)`), and list the affected and safe forms
+  ([#81](https://github.com/petlenz/tmech/issues/81)).
 
 ### Added
 - Stencil-size template parameter for `num_diff_central` and
@@ -91,6 +101,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `C = l*otimes(I,I); C += m*otimesu(I,I); C += m*otimesl(I,I);` is 2 to 4 times
   faster with clang 18 and unchanged with g++ 13
   ([#69](https://github.com/petlenz/tmech/issues/69)).
+- Contractions evaluate a lazy operand past the unroll limits (more than
+  `TMECH_MAX_TREE_NODES_UNROLL` expression nodes or `TMECH_MAX_LOOP_UNROLL_SIZE`
+  entries) with a run-time loop instead of a fully unrolled one: under g++ for every
+  such operand, under every compiler for sums. `P:C:P` with a lazy projector is
+  1.3-4x faster with g++-14, a contraction with a sum of 9 tensors 1.3-4x faster with
+  clang-18 ([#68](https://github.com/petlenz/tmech/issues/68)).
 
 ## [1.3.0] - 2026-12-22
 
