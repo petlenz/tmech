@@ -65,6 +65,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `std::optional`, empty when the LU factorization meets a pivot whose reciprocal
   is not finite: a zero, a NaN, or a subnormal too small to be inverted
   ([#52](https://github.com/petlenz/tmech/issues/52)).
+- Docs: the README and a new documentation page describe the compiler options that
+  matter for performance: `TMECH_MAX_TREE_NODES_UNROLL=32` for GCC when an expression
+  has more than 16 nodes, and a per-file `-mllvm -inline-threshold=1000` for Clang, with
+  the measured compile cost and a neo-Hookean example
+  ([#88](https://github.com/petlenz/tmech/pull/88)).
 
 ### Changed
 - `otimes`, `otimesu`, `otimesl` and `outer_product` of operands with flat storage
