@@ -37,6 +37,8 @@ constexpr inline auto const& tensor<T, Dim, Rank>::operator-=(_Tensor && __rhs) 
 /**
  * In-place tensor single contraction.
  * @param rhs Right hand side tensor expression of single contraction.
+ * \warning The target is an operand here, so the result is wrong. Write
+ * `o = tmech::eval(o*s)` instead of `o *= s`.
 */
 template<typename T, std::size_t Dim, std::size_t Rank>
 template <typename _Tensor, std::enable_if_t<is_tensor_type<typename std::decay<_Tensor>::type>::value>*>

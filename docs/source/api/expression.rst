@@ -67,46 +67,93 @@ and the size of the data, it might be convenient to store the result of the expr
     tmech::tensor<double, 2, 3> res2 = tmp - 2 * X;
 
 Aliasing: temporary evaluation
------------------------------- 
+------------------------------
 
-In the case where a tensor appears on the left and right side of the assignment operator attention is needed.
-Statements like 
+.. warning::
+
+	When the assignment target also appears on the right-hand side of a contraction
+	(``operator*``, ``dcontract``, ``inner_product``), wrap the right-hand side in ``tmech::eval``.
+	Otherwise the result is **silently wrong**.
+
+	.. code::
+
+		o = tmech::eval(s*o);      // not: o = s*o;
+
+A contraction writes straight into the target while it still reads its operands.
+No temporary is used, for performance. Whether a statement without ``tmech::eval``
+happens to give the right numbers depends on the compiler, the flags and xsimd,
+so do not rely on a test of one build.
+
+Affected forms
+~~~~~~~~~~~~~~
+
+A form is affected when an operand of the contraction is the target itself, read in place
+(a tensor or an adaptor that is not transposed, not reordered by the choice of contracted
+indices, and not part of a lazy expression).
+This holds for adaptors that view the same memory as well.
 
 .. code::
 
-	tmech::tensor<double, 3, 2> X;
+	tmech::tensor<double, 3, 1> v;
+	tmech::tensor<double, 3, 2> o, s, a, b;
+	tmech::tensor<double, 3, 4> O, A;
 	...
-	X = 2*X;
+	// target as left operand
+	o = tmech::eval(o*s);
+	v = tmech::eval(v*o);
+	o = tmech::eval(tmech::dcontract(o, A));
+	O = tmech::eval(O*s);
+	// target as right operand
+	o = tmech::eval(s*o);
+	v = tmech::eval(o*v);
+	o = tmech::eval(tmech::dcontract(A, o));
+	O = tmech::eval(tmech::dcontract(A, O));
+	// target as both operands
+	o = tmech::eval(o*o);
+	O = tmech::eval(tmech::dcontract(O, O));
+	// the other operand is an expression, the target is still read in place
+	o = tmech::eval((o + a)*o);
+	o = tmech::eval(o*(o + a));
+	o = tmech::eval(o*tmech::trans(o));
+	o = tmech::eval((o*s)*o);
+	o = tmech::eval(tmech::dcontract(tmech::otimes(a, b), o));
 
-or 
+The compound assignment ``o *= s`` is ``o = o*s`` and is affected too.
+Write ``o = tmech::eval(o*s)`` instead.
+
+Safe forms
+~~~~~~~~~~
+
+These need no ``tmech::eval``:
+
+- the target only occurs in operands that are copied or evaluated before the contraction
+  runs, such as ``o = tmech::trans(o)*s``, ``o = (o + a)*s``, ``o = (s*o)*a`` or
+  ``O = tmech::otimes(tmech::dcontract(O, a), b)``
+- the contraction is a term of a larger expression, such as ``o = a + s*o``, or
+  ``o += s*o``
+- the other directly evaluated functions ``inv``, ``adj``, ``cof`` and ``pow``,
+  such as ``o = tmech::inv(o)``
+
+When in doubt, use ``tmech::eval``: it is never wrong.
+
+Element-wise expressions
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+Expressions that are evaluated entry by entry write straight into the target, too.
+``X = 2*X`` is harmless, because every entry only depends on itself, but a reordering
+such as
 
 .. code::
 
-	tmech::tensor<double, 3, 2> X;
-	...
 	X = tmech::trans(X);
-	
-or 
+
+reads entries that are already overwritten. It needs ``tmech::eval`` as well:
 
 .. code::
 
-	tmech::tensor<double, 3, 2> X;
-	...
-	X = X*X;
-	
-exhibit aliasing. In all three cases no temporary memory is used to form the reselt. 
-This is harmless in the first example, but the second and third example leads to unexpected results. 
-You have to force the evaluation of such an expression into a temporary result and then assign this result
-to the finial `tensor`.
-The simplest way to evaluate a temporary tensor is the function ``tmech::eval``
+	X = tmech::eval(tmech::trans(X));
 
-.. code::
 
-	tmech::tensor<double, 3, 2> X;
-	...
-	X = tmech::eval(X*X);
-	
-	
 Accessing elements
 ------------------
 

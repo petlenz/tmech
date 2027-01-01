@@ -3875,4 +3875,124 @@ TEST(gtest, cofAdjDim2And3Values) {
   EXPECT_EQ(true, tmech::almost_equal(tmech::adj(b), adj3, 1e-14));
 }
 
+// The target is also an operand: wrapped in tmech::eval, the result must equal
+// evaluating into a fresh tensor. SAFE forms need no eval.
+template <typename T, std::size_t Dim> void check_contraction_alias() {
+  using T1 = tmech::tensor<T, Dim, 1>;
+  using T2 = tmech::tensor<T, Dim, 2>;
+  using T4 = tmech::tensor<T, Dim, 4>;
+  using tmech::dcontract;
+  using tmech::otimes;
+  using tmech::otimesl;
+  using tmech::otimesu;
+  using tmech::trans;
+  using L2 = tmech::sequence<2>;
+  using L34 = tmech::sequence<3, 4>;
+  using R12 = tmech::sequence<1, 2>;
+  const T1 v0{tmech::randn<T, Dim, 1>()};
+  const T2 o0{tmech::randn<T, Dim, 2>()}, s{tmech::randn<T, Dim, 2>()},
+      a{tmech::randn<T, Dim, 2>()}, b{tmech::randn<T, Dim, 2>()};
+  const T4 O0{tmech::randn<T, Dim, 4>()}, A{tmech::randn<T, Dim, 4>()};
+  const double tol{test_tol_v<T>};
+#define TMECH_ALIAS_CHECK(Type, init, expr, rhs)                               \
+  {                                                                            \
+    Type ref;                                                                  \
+    {                                                                          \
+      Type X{init};                                                            \
+      ref = expr;                                                              \
+    }                                                                          \
+    Type X{init};                                                              \
+    X = rhs;                                                                   \
+    EXPECT_TRUE(almost_equal_tensor_scaled(X, ref, tol)) << #expr;             \
+  }
+#define EVAL(Type, init, ...)                                                  \
+  TMECH_ALIAS_CHECK(Type, init, (__VA_ARGS__), tmech::eval(__VA_ARGS__))
+#define SAFE(Type, init, ...)                                                  \
+  TMECH_ALIAS_CHECK(Type, init, (__VA_ARGS__), __VA_ARGS__)
+  // left operand
+  EVAL(T2, o0, X * s)
+  EVAL(T1, v0, X * o0)
+  EVAL(T2, o0, dcontract(X, A))
+  EVAL(T4, O0, dcontract(X, A))
+  EVAL(T4, O0, tmech::inner_product<L34, R12>(X, A))
+  EVAL(T4, O0, X * s)
+  // right operand
+  EVAL(T2, o0, s * X)
+  EVAL(T1, v0, o0 * X)
+  EVAL(T2, o0, dcontract(A, X))
+  EVAL(T4, O0, dcontract(A, X))
+  EVAL(T2, o0, tmech::inner_product<L2, L2>(s, X))
+  EVAL(T4, O0, s * X)
+  // both operands
+  EVAL(T2, o0, X * X)
+  EVAL(T4, O0, dcontract(X, X))
+  // one operand is an expression of the target
+  EVAL(T2, o0, (X + a) * X)
+  EVAL(T2, o0, X * (X + a))
+  EVAL(T2, o0, X * trans(X))
+  EVAL(T2, o0, trans(X) * X)
+  EVAL(T2, o0, (X * s) * X)
+  EVAL(T2, o0, dcontract(otimes(a, b), X))
+  EVAL(T2, o0, dcontract(X, otimesu(a, b)))
+  EVAL(T2, o0, dcontract(otimesl(a, b), X))
+  EVAL(T4, O0, dcontract(otimes(a, b), X))
+  EVAL(T4, O0, dcontract(X + A, X))
+  // operands evaluated or copied first
+  SAFE(T2, o0, trans(X) * s)
+  SAFE(T2, o0, (X + a) * s)
+  SAFE(T2, o0, (s * X) * a)
+  SAFE(T2, o0, a + s * X)
+  SAFE(T4, O0, otimes(dcontract(X, a), b))
+  // directly evaluated functions
+  if constexpr (Dim > 1) { // inv needs dimension 2 or 3
+    SAFE(T2, o0, tmech::inv(X))
+  }
+  SAFE(T2, o0, tmech::adj(X))
+  SAFE(T2, o0, tmech::cof(X))
+  SAFE(T2, o0, tmech::pow(X, 2))
+#undef SAFE
+#undef EVAL
+#undef TMECH_ALIAS_CHECK
+  // o *= s is affected; this is its replacement
+  T2 ref, o{o0};
+  ref = o0 * s;
+  o = tmech::eval(o * s);
+  EXPECT_TRUE(almost_equal_tensor_scaled(o, ref, tol));
+  // a contraction added to the target is evaluated first
+  o = o0;
+  ref = o0 + s * o0;
+  o += s * o;
+  EXPECT_TRUE(almost_equal_tensor_scaled(o, ref, tol));
+}
+
+TEST(gtest, contractionAliasDouble1) { check_contraction_alias<double, 1>(); }
+TEST(gtest, contractionAliasDouble2) { check_contraction_alias<double, 2>(); }
+TEST(gtest, contractionAliasDouble3) { check_contraction_alias<double, 3>(); }
+TEST(gtest, contractionAliasFloat1) { check_contraction_alias<float, 1>(); }
+TEST(gtest, contractionAliasFloat2) { check_contraction_alias<float, 2>(); }
+TEST(gtest, contractionAliasFloat3) { check_contraction_alias<float, 3>(); }
+
+// An adaptor as target or operand shares memory with the other side.
+TEST(gtest, contractionAliasAdaptor) {
+  tmech::tensor<double, 3, 2> const a{tmech::randn<double, 3, 2>()},
+      s{tmech::randn<double, 3, 2>()};
+  tmech::tensor<double, 3, 4> const C{tmech::randn<double, 3, 4>()};
+  double x[9];
+  tmech::adaptor<double, 3, 2, tmech::full<3>> va{x};
+  tmech::tensor<double, 3, 2> ref;
+  va = a;
+  va = tmech::eval(s * va);
+  ref = s * a;
+  EXPECT_TRUE(almost_equal_tensor_scaled(tmech::tensor<double, 3, 2>{va}, ref));
+  va = a;
+  va = tmech::eval(tmech::dcontract(C, va));
+  ref = tmech::dcontract(C, a);
+  EXPECT_TRUE(almost_equal_tensor_scaled(tmech::tensor<double, 3, 2>{va}, ref));
+  tmech::tensor<double, 3, 2> o{a};
+  tmech::adaptor<double, 3, 2, tmech::full<3>> vo{o.raw_data()};
+  o = tmech::eval(vo * s);
+  ref = a * s;
+  EXPECT_TRUE(almost_equal_tensor_scaled(o, ref));
+}
+
 #endif // TST_GTEST_H
