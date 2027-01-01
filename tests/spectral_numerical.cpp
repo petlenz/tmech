@@ -24,7 +24,7 @@ template <std::size_t Dim> void check_decomposition(double separation) {
     const auto d = tmech::eigen_decomposition(tmech::sym(A)).decompose_ascending();
     tmech::tensor<double, Dim, 2> rebuilt;
     for (std::size_t i=0; i<Dim; ++i) {
-        if(i) EXPECT_LE(d.eigenvalues[i-1], d.eigenvalues[i]);
+        if(i) { EXPECT_LE(d.eigenvalues[i-1], d.eigenvalues[i]); }
         EXPECT_NEAR(tmech::norm(d.eigenvectors[i]), 1., 1e-13);
         const tmech::tensor<double, Dim, 1> residual(symmetric*d.eigenvectors[i]-d.eigenvalues[i]*d.eigenvectors[i]);
         EXPECT_LT(tmech::norm(residual), 1e-12);

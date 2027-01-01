@@ -13,6 +13,7 @@ int main() {
 
     //two second order tensors
     double val{tmech::dcontract(a,b)};
+    std::cout << val << std::endl;
     //fourth and second order
     b = tmech::dcontract(B,a);
     //fourth and fourth order
