@@ -15,9 +15,7 @@ template <typename _LHS, typename _RHS, typename _SequenceLHS, typename _Sequenc
 constexpr inner_product_wrapper<_LHS, _RHS, _SequenceLHS, _SequenceRHS>::inner_product_wrapper(_LHS __lhs, _RHS __rhs)noexcept:
     _lhs(__lhs),
     _rhs(__rhs),
-    _data(),
-    _lhs_temp(),
-    _rhs_temp()
+    _data()
 {}
 
 template <typename _LHS, typename _RHS, typename _SequenceLHS, typename _SequenceRHS>
@@ -25,15 +23,13 @@ constexpr inner_product_wrapper<_LHS, _RHS, _SequenceLHS, _SequenceRHS>::inner_p
     basetype(__data),
     _lhs(__data._lhs),
     _rhs(__data._rhs),
-    _data(),
-    _lhs_temp(),
-    _rhs_temp()
+    _data()
 {}
 
 template <typename _LHS, typename _RHS, typename _SequenceLHS, typename _SequenceRHS>
 template<typename ...Indicies>
 constexpr inline auto inner_product_wrapper<_LHS, _RHS, _SequenceLHS, _SequenceRHS>::operator()(Indicies ... __indicies)const noexcept{
-    return _data(__indicies...);
+    return _data.get()(__indicies...);
 };
 
 template <typename _LHS, typename _RHS, typename _SequenceLHS, typename _SequenceRHS>
@@ -48,7 +44,7 @@ constexpr inline auto inner_product_wrapper<_LHS, _RHS, _SequenceLHS, _SequenceR
 
 template <typename _LHS, typename _RHS, typename _SequenceLHS, typename _SequenceRHS>
 constexpr inline auto inner_product_wrapper<_LHS, _RHS, _SequenceLHS, _SequenceRHS>::evaluate()noexcept{
-    evaluate_imp(_data);
+    evaluate_imp(_data.get());
 }
 
 template <typename _LHS, typename _RHS, typename _SequenceLHS, typename _SequenceRHS>
@@ -62,39 +58,37 @@ template<typename _Result>
 constexpr inline auto inner_product_wrapper<_LHS, _RHS, _SequenceLHS, _SequenceRHS>::evaluate_imp(_Result & __result)const noexcept{
     constexpr bool basis_change_lhs{!std::is_same_v<add_value_sequence_t<sequence_t<RankLHS-1>,1>, new_basis_lhs>};
     constexpr bool basis_change_rhs{!std::is_same_v<add_value_sequence_t<sequence_t<RankRHS-1>,1>, new_basis_rhs>};
-    constexpr bool raw_data_lhs{is_detected<has_raw_data, data_type_LHS>::value};
-    constexpr bool raw_data_rhs{is_detected<has_raw_data, data_type_RHS>::value};
+    constexpr bool temp_lhs{basis_change_lhs || !is_detected<has_raw_data, data_type_LHS>::value};
+    constexpr bool temp_rhs{basis_change_rhs || !is_detected<has_raw_data, data_type_RHS>::value};
 
-    if constexpr (raw_data_lhs && !basis_change_lhs){
+    // Operands with contiguous data in the right order are read in place; only lazy
+    // or permuted operands are evaluated into a temporary, before the result is written.
+    if constexpr (temp_lhs && temp_rhs){
+        tensor<value_type, dimension(), RankLHS> lhs_temp;
+        tensor<value_type, dimension(), RankRHS> rhs_temp;
+        lhs_temp.template change_basis_view<new_basis_lhs>() = _lhs;
+        rhs_temp.template change_basis_view<new_basis_rhs>() = _rhs;
+        evaluate_implementation(__result.raw_data(), lhs_temp.raw_data(), rhs_temp.raw_data());
+    }else if constexpr (temp_rhs){
         evaluate::apply(_lhs);
-    }
-
-    if constexpr (raw_data_rhs && !basis_change_rhs){
+        tensor<value_type, dimension(), RankRHS> rhs_temp;
+        rhs_temp.template change_basis_view<new_basis_rhs>() = _rhs;
+        evaluate_implementation(__result.raw_data(), _lhs.raw_data(), rhs_temp.raw_data());
+    }else if constexpr (temp_lhs){
         evaluate::apply(_rhs);
-    }
-
-    if constexpr (basis_change_lhs || !raw_data_lhs){
-        const_cast<decltype(_lhs_temp)&>(_lhs_temp).template change_basis_view<new_basis_lhs>() = _lhs;
-    }
-
-    if constexpr (basis_change_rhs || !raw_data_rhs){
-        const_cast<decltype(_rhs_temp)&>(_rhs_temp).template change_basis_view<new_basis_rhs>() = _rhs;
-    }
-
-    if constexpr ((basis_change_lhs || !raw_data_lhs) && (basis_change_rhs || !raw_data_rhs)){
-        evaluate_implementation(__result.raw_data(), _lhs_temp.raw_data(), _rhs_temp.raw_data());
-    }else if constexpr (!(basis_change_lhs || !raw_data_lhs) && (basis_change_rhs || !raw_data_rhs)){
-        evaluate_implementation(__result.raw_data(), _lhs.raw_data(), _rhs_temp.raw_data());
-    }else if constexpr ((basis_change_lhs || !raw_data_lhs) && !(basis_change_rhs || !raw_data_rhs)){
-        evaluate_implementation(__result.raw_data(), _lhs_temp.raw_data(), _rhs.raw_data());
-    }else if constexpr (!(basis_change_lhs || !raw_data_lhs) && !(basis_change_rhs || !raw_data_rhs)){
+        tensor<value_type, dimension(), RankLHS> lhs_temp;
+        lhs_temp.template change_basis_view<new_basis_lhs>() = _lhs;
+        evaluate_implementation(__result.raw_data(), lhs_temp.raw_data(), _rhs.raw_data());
+    }else{
+        evaluate::apply(_lhs);
+        evaluate::apply(_rhs);
         evaluate_implementation(__result.raw_data(), _lhs.raw_data(), _rhs.raw_data());
     }
 }
 
 template <typename _LHS, typename _RHS, typename _SequenceLHS, typename _SequenceRHS>
 constexpr inline auto inner_product_wrapper<_LHS, _RHS, _SequenceLHS, _SequenceRHS>::raw_data()const noexcept{
-    return _data.raw_data();
+    return _data.get().raw_data();
 }
 
 template <typename _LHS, typename _RHS, typename _SequenceLHS, typename _SequenceRHS>
