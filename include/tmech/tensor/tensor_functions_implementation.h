@@ -180,7 +180,9 @@ constexpr inline auto dot(_TensorLHS && __tensor_lhs, _TensorRHS && __tensor_rhs
     using TensorTypeLHS = typename std::decay<_TensorLHS>::type;
     using TensorTypeRHS = typename std::decay<_TensorRHS>::type;
 
-    static_assert ((TensorTypeLHS::rank() == 1) || (TensorTypeRHS::rank() == 1), "dot: is only available for first-order tensors");
+    static_assert((TensorTypeLHS::rank() == 1) && (TensorTypeRHS::rank() == 1),
+                  "dot(): both operands must be first-order tensors; "
+                  "use inner_product<sequence<2>, sequence<1>>(A, v) for the matrix-vector product A v.");
     static_assert(TensorTypeLHS::dimension() == TensorTypeRHS::dimension(), "dot: no matching dimensions");
 
     return inner_product<sequence<1>,sequence<1>>(std::forward<_TensorLHS>(__tensor_lhs), std::forward<_TensorRHS>(__tensor_rhs));
@@ -400,6 +402,32 @@ constexpr inline auto invf(_Tensor && __tensor, _Sequences ...){
     }
 }
 
+namespace detail {
+// optional result of a rank-4 inverse_wrapper, empty if its operand is singular
+template<typename _Inverse>
+inline auto try_evaluate_inverse(_Inverse && __inverse){
+    using InverseType = typename std::decay<_Inverse>::type;
+    using result_type = tmech::tensor<typename InverseType::value_type, InverseType::dimension(), 4>;
+    std::optional<result_type> result{std::in_place};
+    if(!__inverse.try_evaluate(*result)){
+        result.reset();
+    }
+    return result;
+}
+}
+
+template<typename _Tensor, std::enable_if_t<is_tensor_type<typename std::decay<_Tensor>::type>::value> * = nullptr, typename ..._Sequences>
+[[nodiscard]] inline auto try_inv(_Tensor && __tensor, _Sequences ... __sequences){
+    static_assert(std::decay<_Tensor>::type::rank() == 4, "try_inv: only valid for fourth order tensors");
+    return detail::try_evaluate_inverse(inv(std::forward<_Tensor>(__tensor), __sequences...));
+}
+
+template<typename _Tensor, std::enable_if_t<is_tensor_type<typename std::decay<_Tensor>::type>::value> * = nullptr, typename ..._Sequences>
+[[nodiscard]] inline auto try_invf(_Tensor && __tensor, _Sequences ... __sequences){
+    static_assert(std::decay<_Tensor>::type::rank() == 4, "try_invf: only valid for fourth order tensors");
+    return detail::try_evaluate_inverse(invf(std::forward<_Tensor>(__tensor), __sequences...));
+}
+
 template<typename _Tensor, typename T, typename std::enable_if<std::is_integral<T>::value, bool>::type = true, std::enable_if_t<is_tensor_type<typename std::decay<_Tensor>::type>::value> * = nullptr>
 constexpr inline auto pow(_Tensor && __tensor, T const exp){
     using TensorType = typename std::decay<_Tensor>::type;
@@ -560,7 +588,9 @@ constexpr inline auto det(tensor_base<_Derived>const& __A){
     tensor<typename _Derived::value_type, _Derived::dimension(), _Derived::rank()> temp{__A.convert()};
     //det wrapper
     constexpr auto rows{temp.dimension()};
-    if constexpr (rows == 2){
+    if constexpr (rows == 1){
+        return temp.raw_data()[0];
+    }else if constexpr (rows == 2){
         return detail::det_2_2(temp.raw_data());
     }else if constexpr (rows == 3){
         return detail::det_3_3(temp.raw_data());

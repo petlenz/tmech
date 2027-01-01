@@ -237,6 +237,9 @@ constexpr inline auto cross(_TensorLHS && __tensor_lhs, _TensorRHS && __tensor_r
  * double dot{tmech::dot(a,b)};
  * \endcode
  *
+ * Both operands must be first order; any other rank does not compile. For the
+ * matrix-vector product use inner_product<sequence<2>, sequence<1>>(A, v).
+ *
  * @param data_base_lhs Left hand side tensor object.
  * @param data_base_rhs Right hand side tensor object.
  */
@@ -542,6 +545,51 @@ constexpr inline auto inv(_Tensor && __tensor, _Sequences...);
 */
 template<typename _Tensor, typename , typename ..._Sequences>
 constexpr inline auto invf(_Tensor && __tensor, _Sequences...);
+
+/**
+ * @brief Inverse of a fourth-order tensor which reports a singular operand.
+ *
+ * Same conventions, sequences and result as %inv for fourth order tensors,
+ * from the same single LU factorization. Returns a \c std::optional holding an
+ * evaluated tensor, or \c std::nullopt if the operand is singular.
+ *
+ * Singular means that partial pivoting meets a pivot whose reciprocal is not
+ * finite: a zero, a NaN, or a subnormal too small to be inverted. There is no
+ * tolerance. A matrix which is only singular up to round-off usually keeps a
+ * small nonzero pivot and is inverted. A value can still hold non-finite entries
+ * if the inverse overflows or the operand is not finite. With minor symmetry,
+ * singular refers to the operator on symmetric second order tensors.
+ * \code{.cpp}
+ * tmech::tensor<double, 3, 4> A;
+ * A.randn();
+ * if(auto A_inv = tmech::try_inv(A)){
+ *   std::cout<<*A_inv<<std::endl;
+ * }
+ * \endcode
+ *
+ * @tparam _Tensor Tensor object
+ * @param __tensor Tensor expression from which the inverse is to be formed.
+*/
+template<typename _Tensor, typename , typename ..._Sequences>
+inline auto try_inv(_Tensor && __tensor, _Sequences...);
+
+/**
+ * @brief Inverse of a full anisotropic fourth-order tensor which reports a
+ * singular operand.
+ *
+ * Same conventions, sequences and result as %invf for fourth order tensors.
+ * The return value and the meaning of singular are those of %try_inv.
+ * \code{.cpp}
+ * tmech::tensor<double, 3, 4> A;
+ * A.randn();
+ * auto A_inv = tmech::try_invf(A);
+ * \endcode
+ *
+ * @tparam _Tensor Tensor object
+ * @param __tensor Tensor expression from which the inverse is to be formed.
+*/
+template<typename _Tensor, typename , typename ..._Sequences>
+inline auto try_invf(_Tensor && __tensor, _Sequences...);
 
 /**
  * @brief Sign tensor decomposition of a second-order tensor

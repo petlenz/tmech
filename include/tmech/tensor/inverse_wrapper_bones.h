@@ -35,6 +35,9 @@ protected:
                std::integral_constant<std::size_t, 2> /*rank*/,
                std::integral_constant<std::size_t, 3> /*dim*/) noexcept;
 
+  static constexpr inline bool
+  invertible_pivot(value_type const __pivot) noexcept;
+
   template <std::size_t Rows>
   static constexpr auto lu_detail(value_type const *__A,
                                   std::size_t *__P) noexcept;
@@ -83,8 +86,8 @@ public:
     static_assert(data_type_tensor::rank() == 2 ||
                       data_type_tensor::rank() == 4,
                   "inverse_wrapper: no matching rank");
-    static_assert(data_type_tensor::dimension() == 2 ||
-                      data_type_tensor::dimension() == 3,
+    static_assert(data_type_tensor::dimension() >= 1 &&
+                      data_type_tensor::dimension() <= 3,
                   "inverse_wrapper: no matching dimension");
 
     constexpr inverse_wrapper(_Tensor __tensor_data) noexcept;
@@ -100,6 +103,10 @@ public:
 
     template<typename _Result>
     constexpr inline auto evaluate(_Result const& __result)noexcept;
+
+    /// Rank-4 only: evaluate into __result, false if the operand is singular.
+    template<typename _Result>
+    constexpr inline auto try_evaluate(_Result const& __result)noexcept;
 
     constexpr inline auto raw_data()const noexcept;
 
@@ -152,8 +159,8 @@ public:
 
   static_assert(data_type_tensor::rank() == 2 || data_type_tensor::rank() == 4,
                 "inverse_wrapper: no matching rank");
-  static_assert(data_type_tensor::dimension() == 2 ||
-                    data_type_tensor::dimension() == 3,
+  static_assert(data_type_tensor::dimension() >= 1 &&
+                    data_type_tensor::dimension() <= 3,
                 "inverse_wrapper: no matching dimension");
 
   constexpr inverse_wrapper(_Tensor __tensor_data) noexcept;
@@ -169,6 +176,10 @@ public:
 
   template <typename _Result>
   constexpr inline auto evaluate(_Result const &__result) noexcept;
+
+  /// Rank-4 only: evaluate into __result, false if the operand is singular.
+  template <typename _Result>
+  constexpr inline auto try_evaluate(_Result const &__result) noexcept;
 
   constexpr inline auto raw_data() const noexcept;
 
