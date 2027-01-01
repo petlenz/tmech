@@ -70,23 +70,42 @@ constexpr inline auto inner_product_wrapper<_LHS, _RHS, _SequenceLHS, _SequenceR
     }else if constexpr (temp_lhs && temp_rhs){
         tensor<value_type, dimension(), RankLHS> lhs_temp;
         tensor<value_type, dimension(), RankRHS> rhs_temp;
-        lhs_temp.template change_basis_view<new_basis_lhs>() = _lhs;
-        rhs_temp.template change_basis_view<new_basis_rhs>() = _rhs;
+        to_temp<basis_change_lhs, new_basis_lhs>(lhs_temp, _lhs);
+        to_temp<basis_change_rhs, new_basis_rhs>(rhs_temp, _rhs);
         evaluate_implementation(__result.raw_data(), lhs_temp.raw_data(), rhs_temp.raw_data());
     }else if constexpr (temp_rhs){
         evaluate::apply(_lhs);
         tensor<value_type, dimension(), RankRHS> rhs_temp;
-        rhs_temp.template change_basis_view<new_basis_rhs>() = _rhs;
+        to_temp<basis_change_rhs, new_basis_rhs>(rhs_temp, _rhs);
         evaluate_implementation(__result.raw_data(), _lhs.raw_data(), rhs_temp.raw_data());
     }else if constexpr (temp_lhs){
         evaluate::apply(_rhs);
         tensor<value_type, dimension(), RankLHS> lhs_temp;
-        lhs_temp.template change_basis_view<new_basis_lhs>() = _lhs;
+        to_temp<basis_change_lhs, new_basis_lhs>(lhs_temp, _lhs);
         evaluate_implementation(__result.raw_data(), lhs_temp.raw_data(), _rhs.raw_data());
     }else{
         evaluate::apply(_lhs);
         evaluate::apply(_rhs);
         evaluate_implementation(__result.raw_data(), _lhs.raw_data(), _rhs.raw_data());
+    }
+}
+
+template <typename _LHS, typename _RHS, typename _SequenceLHS, typename _SequenceRHS>
+template<bool _BasisChange, typename _Basis, typename _Temp, typename _Tensor>
+constexpr inline auto inner_product_wrapper<_LHS, _RHS, _SequenceLHS, _SequenceRHS>::to_temp(_Temp & __temp, _Tensor const& __tensor) noexcept {
+#if defined(__GNUC__) && !defined(__clang__)
+    constexpr bool gcc{true};
+#else
+    constexpr bool gcc{false};
+#endif
+    // change_basis_view always unrolls. Past the unroll limits g++ does not inline that, and no
+    // compiler gains from it for operands read in storage order (sums); clang folds outer products.
+    constexpr bool unroll{should_unroll_loop<_Tensor::rank()-1, _Tensor::dimension(), tree_node_count_v<_Tensor>>};
+    constexpr bool loop{!unroll && (gcc || is_direct_assignable_v<_Tensor>)};
+    if constexpr (!_BasisChange && loop){
+        __temp = __tensor;
+    }else{
+        __temp.template change_basis_view<_Basis>() = __tensor;
     }
 }
 
