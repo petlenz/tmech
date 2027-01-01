@@ -41,7 +41,8 @@ constexpr inline auto const& tensor<T, Dim, Rank>::operator-=(_Tensor && __rhs) 
 template<typename T, std::size_t Dim, std::size_t Rank>
 template <typename _Tensor, std::enable_if_t<is_tensor_type<typename std::decay<_Tensor>::type>::value>*>
 constexpr inline auto const& tensor<T, Dim, Rank>::operator*=(_Tensor && __rhs) noexcept{
-    *this = *this * std::forward<_Tensor>(__rhs);
+    // the contraction reads *this, so it is evaluated before *this is written
+    *this = tmech::eval(*this * std::forward<_Tensor>(__rhs));
     return *this;
 }
 

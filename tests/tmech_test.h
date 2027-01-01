@@ -4038,6 +4038,87 @@ TEST(gtest, symdiff_experimental_newton_solver_zero_pivot) {
 // polar decomposition
 // derivatives polar decomposition
 
+// compound assignment whose right hand side reads the assigned tensor
+template <typename TensorA, typename TensorB>
+void expect_tensor_identical(TensorA const &actual, TensorB const &expected) {
+  for (std::size_t i{0}; i < TensorA::size(); ++i) {
+    EXPECT_EQ(actual.raw_data()[i], expected.raw_data()[i]) << "entry " << i;
+  }
+}
+
+template <typename T, std::size_t Dim, std::size_t Rank>
+void check_mul_assign() {
+  using Tensor = tmech::tensor<T, Dim, Rank>;
+  Tensor const a{tmech::randn<T, Dim, Rank>()};
+  tmech::tensor<T, Dim, 2> const b{tmech::randn<T, Dim, 2>()};
+
+  auto check = [&](auto const &rhs) {
+    Tensor const expected{tmech::eval(a * rhs)};
+    Tensor c{a};
+    c *= rhs;
+    expect_tensor_identical(c, expected);
+  };
+  check(b);
+  check(b + b);
+  check(tmech::trans(b));
+  check(b * b);
+  tmech::tensor<T, Dim, 2> data{b};
+  tmech::adaptor<T, Dim, 2, tmech::full<Dim>> const view(data.raw_data());
+  check(view);
+
+  Tensor c{a};
+  c *= tmech::eye<T, Dim, 2>();
+  expect_tensor_identical(c, a);
+
+  if constexpr (Rank == 2) {
+    Tensor const square{tmech::eval(a * a)};
+    c = a;
+    c *= c;
+    expect_tensor_identical(c, square);
+
+    Tensor const with_trans{tmech::eval(a * tmech::trans(a))};
+    c = a;
+    c *= tmech::trans(c);
+    expect_tensor_identical(c, with_trans);
+  }
+}
+
+template <typename T, std::size_t Dim, std::size_t Rank>
+void check_add_sub_assign_contraction() {
+  using Tensor = tmech::tensor<T, Dim, Rank>;
+  Tensor const a{tmech::randn<T, Dim, Rank>()};
+  tmech::tensor<T, Dim, 2> const b{tmech::randn<T, Dim, 2>()};
+
+  Tensor const ab{tmech::eval(a * b)};
+  Tensor const sum{a + ab};
+  Tensor c{a};
+  c += c * b;
+  expect_tensor_identical(c, sum);
+
+  Tensor const ba{tmech::eval(b * a)};
+  Tensor const difference{a - ba};
+  c = a;
+  c -= b * c;
+  expect_tensor_identical(c, difference);
+}
+
+#define compound_assign_alias(ValueType, Dim)                                  \
+  TEST(gtest, mul_assign_##ValueType##_##Dim) {                                \
+    check_mul_assign<ValueType, Dim, 2>();                                     \
+    check_mul_assign<ValueType, Dim, 4>();                                     \
+  }                                                                            \
+  TEST(gtest, add_sub_assign_contraction_##ValueType##_##Dim) {                \
+    check_add_sub_assign_contraction<ValueType, Dim, 2>();                     \
+    check_add_sub_assign_contraction<ValueType, Dim, 4>();                     \
+  }
+
+compound_assign_alias(double, 1);
+compound_assign_alias(double, 2);
+compound_assign_alias(double, 3);
+compound_assign_alias(float, 1);
+compound_assign_alias(float, 2);
+compound_assign_alias(float, 3);
+
 // cof and adj of a 1x1 tensor are [1], including a singular one
 TEST(gtest, cofAdjDim1) {
   for (double const v : {2.0, -3.0, 0.0}) {
