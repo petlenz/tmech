@@ -35,6 +35,9 @@ protected:
                std::integral_constant<std::size_t, 2> /*rank*/,
                std::integral_constant<std::size_t, 3> /*dim*/) noexcept;
 
+  static constexpr inline bool
+  invertible_pivot(value_type const __pivot) noexcept;
+
   template <std::size_t Rows>
   static constexpr auto lu_detail(value_type const *__A,
                                   std::size_t *__P) noexcept;
@@ -100,6 +103,10 @@ public:
 
     template<typename _Result>
     constexpr inline auto evaluate(_Result const& __result)noexcept;
+
+    /// Rank-4 only: evaluate into __result, false if the operand is singular.
+    template<typename _Result>
+    constexpr inline auto try_evaluate(_Result const& __result)noexcept;
 
     constexpr inline auto raw_data()const noexcept;
 
@@ -169,6 +176,10 @@ public:
 
   template <typename _Result>
   constexpr inline auto evaluate(_Result const &__result) noexcept;
+
+  /// Rank-4 only: evaluate into __result, false if the operand is singular.
+  template <typename _Result>
+  constexpr inline auto try_evaluate(_Result const &__result) noexcept;
 
   constexpr inline auto raw_data() const noexcept;
 
