@@ -253,6 +253,17 @@ template <typename T, std::size_t Dim> inline auto well_conditioned_defgrad() {
     EXPECT_EQ(true, (sum == tmech::dot(a, b)));                                \
   }
 
+TEST(gtest, dotProductExpressionAndAdaptorOperands) {
+  tmech::tensor<double, 3, 1> a{1, 2, 3}, b{4, 5, 6};
+  double pa[3]{1, 2, 3}, pb[3]{4, 5, 6};
+  tmech::adaptor<double, 3, 1, tmech::full<3>> va{pa}, vb{pb};
+  EXPECT_EQ(32.0, tmech::dot(va, vb));
+  EXPECT_EQ(32.0, tmech::dot(a, vb));
+  EXPECT_EQ(32.0, tmech::dot(va, b));
+  EXPECT_EQ(64.0, tmech::dot(a + va, b));
+  EXPECT_EQ(64.0, tmech::dot(a, 2.0 * b));
+}
+
 // compare equal operator
 #define compareEqualOperator(ValueType, Dim, Rank)                             \
   TEST(gtest, compareEqualOperator_##ValueType##_##Dim##_##Rank) {             \

@@ -237,6 +237,9 @@ constexpr inline auto cross(_TensorLHS && __tensor_lhs, _TensorRHS && __tensor_r
  * double dot{tmech::dot(a,b)};
  * \endcode
  *
+ * Both operands must be first order; any other rank does not compile. For the
+ * matrix-vector product use inner_product<sequence<2>, sequence<1>>(A, v).
+ *
  * @param data_base_lhs Left hand side tensor object.
  * @param data_base_rhs Right hand side tensor object.
  */
