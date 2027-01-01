@@ -107,6 +107,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   such operand, under every compiler for sums. `P:C:P` with a lazy projector is
   1.3-4x faster with g++-14, a contraction with a sum of 9 tensors 1.3-4x faster with
   clang-18 ([#68](https://github.com/petlenz/tmech/issues/68)).
+- `o = C` with a non-const, rvalue or other-value-type tensor `C`, or with an adaptor,
+  reads `C` in place instead of copying it to a temporary first: for 3D rank-4 tensors
+  it takes 87 instead of 189 instructions with g++-13 (`-O3`), as for a const `C`;
+  clang-18 is unchanged ([#84](https://github.com/petlenz/tmech/issues/84)).
 
 ## [1.3.0] - 2026-12-22
 
