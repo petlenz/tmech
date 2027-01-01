@@ -66,6 +66,28 @@ and the size of the data, it might be convenient to store the result of the expr
     tmech::tensor<double, 2, 3> res1 = tmp + 2 * X;
     tmech::tensor<double, 2, 3> res2 = tmp - 2 * X;
 
+One expression or several statements
+------------------------------------
+
+A sum written as one expression is evaluated in one pass over the result.
+The same sum split into several statements passes over the result once per
+statement, and the compiler cannot merge the statements, because a scalar
+factor is read through a reference that may point into the result. For the
+fourth order elasticity tensor
+
+.. code::
+
+    // one expression: one pass
+    C = l*tmech::otimes(I, I) + m*(tmech::otimesu(I, I) + tmech::otimesl(I, I));
+
+    // split: three passes, about 1.5 to 3 times as long
+    C  = l*tmech::otimes(I, I);
+    C += m*tmech::otimesu(I, I);
+    C += m*tmech::otimesl(I, I);
+
+Both give the same values. Where a sum is evaluated often, write it as one
+expression.
+
 Aliasing: temporary evaluation
 ------------------------------ 
 
