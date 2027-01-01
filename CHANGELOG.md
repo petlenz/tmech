@@ -98,14 +98,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `dcontract(otimes(a,b), E)` takes 52 instead of 669 instructions (g++-13 -O3), the
   same as a hand-written loop; values agree to 1e-14
   ([#67](https://github.com/petlenz/tmech/issues/67)).
-- Scaled outer products `s * otimes*(a, b)`, `otimes*(a, b) * s` and
-  `otimes*(a, b) / s` write straight into the result in `=`, construction, `+=` and
-  `-=`, and so does every product of two `eye` operands. With gcc only scaled
-  products of two `eye` operands do; scaled tensor operands keep the element-wise
-  path. The elasticity split
-  `C = l*otimes(I,I); C += m*otimesu(I,I); C += m*otimesl(I,I);` is 2 to 4 times
-  faster with clang 18 and unchanged with g++ 13
-  ([#69](https://github.com/petlenz/tmech/issues/69)).
 - Contractions evaluate a lazy operand past the unroll limits (more than
   `TMECH_MAX_TREE_NODES_UNROLL` expression nodes or `TMECH_MAX_LOOP_UNROLL_SIZE`
   entries) with a run-time loop instead of a fully unrolled one: under g++ for every
