@@ -7,6 +7,7 @@
 #include <complex>
 #include <random>
 #include <type_traits>
+#include <utility>
 #include <tmech/tmech.h>
 
 using namespace testing;
@@ -1741,6 +1742,82 @@ TEST(gtest, dotProductExpressionAndAdaptorOperands) {
     auto df_num = tmech::num_diff_sym_central<Sym2x2, Sym4x4>(lamb, a, 5e-6);  \
     EXPECT_EQ(true, almost_equal_tensor_scaled(df(f_var), df_num, 5e-6));             \
   }
+
+//==========================================================================
+// Assignment from a tensor or adaptor: every kind of operand gives its values
+//==========================================================================
+template <std::size_t Dim, std::size_t Rank> void check_assign_storage_operand() {
+  using tensor_t = tmech::tensor<double, Dim, Rank>;
+  constexpr std::size_t N{tensor_t::size()};
+  tensor_t C;
+  test_helpers::seeded_randn(C);
+  tensor_t const Cc{C};
+  auto const equals_C = [&](tensor_t const &o) {
+    return std::equal(o.begin(), o.end(), C.begin());
+  };
+  tensor_t o;
+  EXPECT_EQ(&(o = C), &o);
+  EXPECT_TRUE(equals_C(o));
+  o.fill(0);
+  o = Cc;
+  EXPECT_TRUE(equals_C(o));
+  o.fill(0);
+  o = tensor_t{C};
+  EXPECT_TRUE(equals_C(o));
+  o.fill(0);
+  tensor_t moved{C};
+  o = std::move(moved);
+  EXPECT_TRUE(equals_C(o));
+
+  // another value type converts element by element
+  tmech::tensor<float, Dim, Rank> Cf;
+  for (std::size_t i{0}; i < N; ++i)
+    Cf.raw_data()[i] = static_cast<float>(C.raw_data()[i]);
+  tmech::tensor<float, Dim, Rank> const Cfc{Cf};
+  auto const equals_Cf = [&](tensor_t const &t) {
+    for (std::size_t i{0}; i < N; ++i)
+      if (t.raw_data()[i] != static_cast<double>(Cf.raw_data()[i]))
+        return false;
+    return true;
+  };
+  o.fill(0);
+  o = Cf;
+  EXPECT_TRUE(equals_Cf(o));
+  o.fill(0);
+  o = Cfc;
+  EXPECT_TRUE(equals_Cf(o));
+
+  // self-assignment keeps the values
+  o = C;
+  tensor_t &self{o};
+  o = self;
+  EXPECT_TRUE(equals_C(o));
+  o = std::as_const(o);
+  EXPECT_TRUE(equals_C(o));
+
+  // an adaptor over the same values
+  std::array<double, N> buf{};
+  std::copy(C.begin(), C.end(), buf.begin());
+  tmech::adaptor<double, Dim, Rank, tmech::full<Dim>> view{buf.data()};
+  o.fill(0);
+  o = view;
+  EXPECT_TRUE(equals_C(o));
+  o.fill(0);
+  o = std::as_const(view);
+  EXPECT_TRUE(equals_C(o));
+}
+
+TEST(gtest, assignStorageOperandRank2) {
+  check_assign_storage_operand<1, 2>();
+  check_assign_storage_operand<2, 2>();
+  check_assign_storage_operand<3, 2>();
+}
+
+TEST(gtest, assignStorageOperandRank4) {
+  check_assign_storage_operand<1, 4>();
+  check_assign_storage_operand<2, 4>();
+  check_assign_storage_operand<3, 4>();
+}
 
 //==========================================================================
 // Adaptor tests (all use fixed data — already stable)

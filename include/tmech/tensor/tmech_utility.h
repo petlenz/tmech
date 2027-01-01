@@ -412,6 +412,20 @@ struct is_simd_assignable_impl<Derived, T, true>
 template<typename Derived, typename T>
 inline constexpr bool is_simd_assignable_v = is_simd_assignable_impl<Derived, T>::value;
 
+// True for types that hold or view values (tensor, adaptor): assignment reads them
+// in place instead of copying them first, as they have no evaluate() to run.
+template<typename T>
+struct is_storage_tensor : std::false_type {};
+
+template<typename T, std::size_t Dim, std::size_t Rank>
+struct is_storage_tensor<tensor<T, Dim, Rank>> : std::true_type {};
+
+template<typename T, std::size_t Dim, std::size_t Rank, typename Type>
+struct is_storage_tensor<adaptor<T, Dim, Rank, Type>> : std::true_type {};
+
+template<typename T>
+inline constexpr bool is_storage_tensor_v = is_storage_tensor<T>::value;
+
 // Expression tree node counter — walks the expression tree at compile time.
 // Primary template: leaf node (tensor, eye, scalar, etc.) = 1 node.
 template<typename T>
