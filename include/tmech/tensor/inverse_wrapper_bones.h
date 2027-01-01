@@ -83,8 +83,8 @@ public:
     static_assert(data_type_tensor::rank() == 2 ||
                       data_type_tensor::rank() == 4,
                   "inverse_wrapper: no matching rank");
-    static_assert(data_type_tensor::dimension() == 2 ||
-                      data_type_tensor::dimension() == 3,
+    static_assert(data_type_tensor::dimension() >= 1 &&
+                      data_type_tensor::dimension() <= 3,
                   "inverse_wrapper: no matching dimension");
 
     constexpr inverse_wrapper(_Tensor __tensor_data) noexcept;
@@ -152,8 +152,8 @@ public:
 
   static_assert(data_type_tensor::rank() == 2 || data_type_tensor::rank() == 4,
                 "inverse_wrapper: no matching rank");
-  static_assert(data_type_tensor::dimension() == 2 ||
-                    data_type_tensor::dimension() == 3,
+  static_assert(data_type_tensor::dimension() >= 1 &&
+                    data_type_tensor::dimension() <= 3,
                 "inverse_wrapper: no matching dimension");
 
   constexpr inverse_wrapper(_Tensor __tensor_data) noexcept;

@@ -231,7 +231,8 @@ template <typename _Tensor, typename ..._Sequences>
 template<typename _Result>
 constexpr inline auto inverse_wrapper<_Tensor, _Sequences...>::evaluate_imp(_Result const& __result)noexcept{
     if constexpr (rank() == 4){
-        if constexpr (std::tuple_size_v<_Tuple> == 2){
+        // a 1x1x1x1 tensor has no Voigt form and is inverted as a full one
+        if constexpr (std::tuple_size_v<_Tuple> == 2 && dimension() != 1){
             voigt_rank_4(__result);
         }else{
             //full
@@ -332,6 +333,7 @@ constexpr inline auto inverse_wrapper<_Tensor, _Sequences...>::evaluate_imp(valu
     constexpr auto RANK{rank()};
 
     if constexpr (DIM == 1){
+      assert(__data[0] != value_type{} && "inv(): singular 1x1 tensor (value is zero)");
       const_cast<value_type &>(__result[0]) =
           safe_cast<value_type>(1.) / __data[0];
       return;
@@ -447,6 +449,7 @@ inverse_wrapper<_Tensor>::evaluate_imp(value_type const *__result,
   constexpr auto RANK{rank()};
 
   if constexpr (DIM == 1) {
+    assert(__data[0] != value_type{} && "inv(): singular 1x1 tensor (value is zero)");
     const_cast<value_type &>(__result[0]) =
         safe_cast<value_type>(1.) / __data[0];
     return;
