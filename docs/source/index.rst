@@ -61,6 +61,7 @@ for details.
    api/compare_operators
    api/adaptor
    api/convert_to_voigt
+   api/serialization
 
 .. toctree::
    :caption: SYMBOLIC DIFFERENTIATION

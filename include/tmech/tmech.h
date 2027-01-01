@@ -228,6 +228,7 @@ namespace tmech {
 
 #include "tensor/tensor_bones.h"
 #include "tensor/tensor_meat.h"
+#include "tensor/tensor_raw_io.h"
 
 } // NAMESPACE TMECH
 

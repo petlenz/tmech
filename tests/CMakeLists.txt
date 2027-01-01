@@ -77,3 +77,8 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     add_tmech_test(tmech_divided_difference_fast_math_test divided_difference_fast_math.cpp)
     target_compile_options(tmech_divided_difference_fast_math_test PRIVATE -O3 -ffast-math -Wall -Wextra -Werror)
 endif()
+
+add_tmech_test(tmech_tensor_raw_io_test tensor_raw_io.cpp)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(tmech_tensor_raw_io_test PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Werror)
+endif()
