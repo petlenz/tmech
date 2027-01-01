@@ -1032,6 +1032,134 @@ TEST(gtest, dotProductExpressionAndAdaptorOperands) {
                                         c, 5e-7));                             \
   }
 
+// otimes, otimesu and otimesl against explicit loops: assignment, construction,
+// += and -=, a lazy operand, a full adaptor as result and vector operands
+#define otimes_family(ValueType, Dim)                                          \
+  TEST(gtest, otimes_family_##ValueType##_##Dim) {                             \
+    using T1 = tmech::tensor<ValueType, Dim, 1>;                               \
+    using T2 = tmech::tensor<ValueType, Dim, 2>;                               \
+    using T3 = tmech::tensor<ValueType, Dim, 3>;                               \
+    using T4 = tmech::tensor<ValueType, Dim, 4>;                               \
+    T1 u, v;                                                                   \
+    T2 a, b, uv;                                                               \
+    T3 ua;                                                                     \
+    T4 c, ref, ref_u, ref_l, ref_lazy;                                         \
+    u = tmech::randn<ValueType, Dim, 1>();                                     \
+    v = tmech::randn<ValueType, Dim, 1>();                                     \
+    a = tmech::randn<ValueType, Dim, 2>();                                     \
+    b = tmech::randn<ValueType, Dim, 2>();                                     \
+    c = tmech::randn<ValueType, Dim, 4>();                                     \
+    for (std::size_t i{0}; i < Dim; ++i) {                                     \
+      for (std::size_t j{0}; j < Dim; ++j) {                                   \
+        uv(i, j) = u(i) * v(j);                                                \
+        for (std::size_t k{0}; k < Dim; ++k) {                                 \
+          ua(i, j, k) = u(i) * a(j, k);                                        \
+          for (std::size_t l{0}; l < Dim; ++l) {                               \
+            ref(i, j, k, l) = a(i, j) * b(k, l);                               \
+            ref_u(i, j, k, l) = a(i, k) * b(j, l);                             \
+            ref_l(i, j, k, l) = a(i, l) * b(j, k);                             \
+            ref_lazy(i, j, k, l) = (a(i, l) + b(i, l)) * b(j, k);              \
+          }                                                                    \
+        }                                                                      \
+      }                                                                        \
+    }                                                                          \
+    T4 res;                                                                    \
+    res = tmech::otimes(a, b);                                                 \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, ref));                         \
+    res = tmech::otimesu(a, b);                                                \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, ref_u));                       \
+    res = tmech::otimesl(a, b);                                                \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, ref_l));                       \
+    T4 constructed{tmech::otimesu(a, b)};                                      \
+    EXPECT_TRUE(almost_equal_tensor_scaled(constructed, ref_u));               \
+    /* construction and eval skip the zero fill only where every entry */      \
+    /* is written */                                                           \
+    static_assert(tmech::detail::evaluate_writes_all<                          \
+                  decltype(tmech::otimes(a, b)), T4 &>::value);                \
+    static_assert(!tmech::detail::evaluate_writes_all<                         \
+                  decltype(tmech::dcontract(c, c)), T4 &>::value);             \
+    const T4 constructed_o = tmech::otimes(a, b);                              \
+    EXPECT_TRUE(almost_equal_tensor_scaled(constructed_o, ref));               \
+    const T4 evaluated_l{tmech::eval(tmech::otimesl(a, b))};                   \
+    EXPECT_TRUE(almost_equal_tensor_scaled(evaluated_l, ref_l));               \
+    res = c;                                                                   \
+    res += tmech::otimes(a, b);                                                \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, T4(c + ref)));                 \
+    res = c;                                                                   \
+    res -= tmech::otimesu(a, b);                                               \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, T4(c - ref_u)));               \
+    res = c;                                                                   \
+    res += tmech::otimesl(a, b);                                               \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, T4(c + ref_l)));               \
+    res = tmech::otimesl(a + b, b);                                            \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, ref_lazy));                    \
+    res = c + tmech::otimes(a, b);                                             \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, T4(c + ref)));                 \
+    std::array<ValueType, Dim * Dim * Dim * Dim> storage{};                    \
+    tmech::adaptor<ValueType, Dim, 4, tmech::full<Dim>> view(storage.data());  \
+    view = tmech::otimesu(a, b);                                               \
+    EXPECT_TRUE(almost_equal_tensor_scaled(T4(view), ref_u));                  \
+    T2 uv_res;                                                                 \
+    uv_res = tmech::otimes(u, v);                                              \
+    EXPECT_TRUE(almost_equal_tensor_scaled(uv_res, uv));                       \
+    T3 ua_res;                                                                 \
+    ua_res = tmech::otimes(u, a);                                              \
+    EXPECT_TRUE(almost_equal_tensor_scaled(ua_res, ua));                       \
+  }
+
+// sequences that repeat a position are no permutation: they keep the index-wise
+// path, here o(i,j,k,l) = a(i,j) * b(j,k) as before
+#define outer_product_repeated_index(ValueType, Dim)                           \
+  TEST(gtest, outer_product_repeated_index_##ValueType##_##Dim) {              \
+    using T2 = tmech::tensor<ValueType, Dim, 2>;                               \
+    using T4 = tmech::tensor<ValueType, Dim, 4>;                               \
+    using SeqL = tmech::sequence<1, 2>;                                        \
+    using SeqR = tmech::sequence<2, 3>;                                        \
+    static_assert(!tmech::detail::outer_product_is_flat_v<                     \
+                  T4, T2, T2, tmech::sequence<0, 1>, tmech::sequence<1, 2>>);  \
+    static_assert(!tmech::detail::outer_product_is_flat_v<                     \
+                  T4, T2, T2, tmech::sequence<0, 1>, tmech::sequence<2, 4>>);  \
+    static_assert(tmech::detail::outer_product_is_flat_v<                      \
+                  T4, T2, T2, tmech::sequence<0, 2>, tmech::sequence<1, 3>>);  \
+    T2 a, b;                                                                   \
+    T4 c, ref, res;                                                            \
+    a = tmech::randn<ValueType, Dim, 2>();                                     \
+    b = tmech::randn<ValueType, Dim, 2>();                                     \
+    static_assert(!tmech::detail::evaluate_writes_all<                         \
+                  decltype(tmech::outer_product<SeqL, SeqR>(a, b)),            \
+                  T4 &>::value);                                               \
+    c = tmech::randn<ValueType, Dim, 4>();                                     \
+    for (std::size_t i{0}; i < Dim; ++i) {                                     \
+      for (std::size_t j{0}; j < Dim; ++j) {                                   \
+        for (std::size_t k{0}; k < Dim; ++k) {                                 \
+          for (std::size_t l{0}; l < Dim; ++l) {                               \
+            ref(i, j, k, l) = a(i, j) * b(j, k);                               \
+          }                                                                    \
+        }                                                                      \
+      }                                                                        \
+    }                                                                          \
+    res.fill(ValueType(-1));                                                   \
+    res = tmech::outer_product<SeqL, SeqR>(a, b);                              \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, ref));                         \
+    res = c;                                                                   \
+    res += tmech::outer_product<SeqL, SeqR>(a, b);                             \
+    EXPECT_TRUE(almost_equal_tensor_scaled(res, T4(c + ref)));                 \
+  }
+
+// a full adaptor as target of inv() equals the tensor result
+#define adaptor_full_inverse(ValueType, Dim)                                   \
+  TEST(gtest, adaptor_full_inverse_##ValueType##_##Dim) {                      \
+    using T2 = tmech::tensor<ValueType, Dim, 2>;                               \
+    T2 A, ref;                                                                 \
+    A = tmech::randn<ValueType, Dim, 2>() +                                    \
+        static_cast<ValueType>(2 * Dim) * tmech::eye<ValueType, Dim, 2>();     \
+    ref = tmech::inv(A);                                                       \
+    std::array<ValueType, Dim * Dim> storage{};                                \
+    tmech::adaptor<ValueType, Dim, 2, tmech::full<Dim>> view(storage.data());  \
+    view = tmech::inv(A);                                                      \
+    EXPECT_TRUE(almost_equal_tensor_scaled(T2(view), ref));                    \
+  }
+
 // trace of a second oder tensor — safe with randn
 #define Trace(ValueType, Dim)                                                  \
   TEST(gtest, trace_##ValueType##_##Dim) {                                     \
@@ -3023,6 +3151,30 @@ outer_product4(complexd, 3);
 outer_product4(complexf, 1);
 outer_product4(complexf, 2);
 outer_product4(complexf, 3);
+
+otimes_family(double, 1);
+otimes_family(double, 2);
+otimes_family(double, 3);
+otimes_family(float, 1);
+otimes_family(float, 2);
+otimes_family(float, 3);
+otimes_family(complexd, 1);
+otimes_family(complexd, 2);
+otimes_family(complexd, 3);
+otimes_family(complexf, 1);
+otimes_family(complexf, 2);
+otimes_family(complexf, 3);
+
+outer_product_repeated_index(double, 1);
+outer_product_repeated_index(double, 2);
+outer_product_repeated_index(double, 3);
+outer_product_repeated_index(float, 1);
+outer_product_repeated_index(float, 2);
+outer_product_repeated_index(float, 3);
+adaptor_full_inverse(double, 2);
+adaptor_full_inverse(double, 3);
+adaptor_full_inverse(float, 2);
+adaptor_full_inverse(float, 3);
 
 transposition_second_order_tensors(double, 1);
 transposition_second_order_tensors(double, 2);

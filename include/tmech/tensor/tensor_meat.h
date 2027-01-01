@@ -19,7 +19,13 @@
 template<typename T, std::size_t Dim, std::size_t Rank>
 template <typename _Tensor, std::enable_if_t<is_tensor_type<typename std::decay<_Tensor>::type>::value>*>
 constexpr inline auto const& tensor<T, Dim, Rank>::operator+=(_Tensor && __rhs) noexcept{
-    *this = *this + std::forward<_Tensor>(__rhs);
+    using TensorType = typename std::decay<_Tensor>::type;
+    if constexpr(::tmech_detail::is_detected<detail::has_evaluate_compound, TensorType, detail::operator_add, tensor&>::value){
+        // straight into this tensor, as operator= (aliasing: tmech::eval)
+        const_cast<TensorType&>(static_cast<TensorType const&>(__rhs)).template evaluate_compound<detail::operator_add>(*this);
+    }else{
+        *this = *this + std::forward<_Tensor>(__rhs);
+    }
     return *this;
 }
 
@@ -30,7 +36,13 @@ constexpr inline auto const& tensor<T, Dim, Rank>::operator+=(_Tensor && __rhs) 
 template<typename T, std::size_t Dim, std::size_t Rank>
 template <typename _Tensor, std::enable_if_t<is_tensor_type<typename std::decay<_Tensor>::type>::value>*>
 constexpr inline auto const& tensor<T, Dim, Rank>::operator-=(_Tensor && __rhs) noexcept{
-    *this = *this - std::forward<_Tensor>(__rhs);
+    using TensorType = typename std::decay<_Tensor>::type;
+    if constexpr(::tmech_detail::is_detected<detail::has_evaluate_compound, TensorType, detail::operator_sub, tensor&>::value){
+        // straight into this tensor, as operator= (aliasing: tmech::eval)
+        const_cast<TensorType&>(static_cast<TensorType const&>(__rhs)).template evaluate_compound<detail::operator_sub>(*this);
+    }else{
+        *this = *this - std::forward<_Tensor>(__rhs);
+    }
     return *this;
 }
 
@@ -356,7 +368,7 @@ tensor<T, Dim, Rank>::tensor(std::initializer_list<value_type> const& l)noexcept
      * The extended copy constructor.
      */
 template<typename T, std::size_t Dim, std::size_t Rank>
-template<typename _Tensor,  std::enable_if_t<is_tensor_type<_Tensor>::value> *>
+template<typename _Tensor,  std::enable_if_t<is_tensor_type<_Tensor>::value && !detail::evaluate_writes_all<_Tensor, tensor<T, Dim, Rank>&>::value> *>
 tensor<T, Dim, Rank>::tensor(_Tensor const& __tensor)noexcept:
     _data()
 {

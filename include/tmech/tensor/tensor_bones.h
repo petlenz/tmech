@@ -39,8 +39,18 @@ public:
 
     tensor(tensor<T, Dim, Rank> const& _tensor)noexcept;
 
-    template<typename _Tensor,  std::enable_if_t<is_tensor_type<_Tensor>::value> * = nullptr>
+    template<typename _Tensor,  std::enable_if_t<is_tensor_type<_Tensor>::value && !detail::evaluate_writes_all<_Tensor, tensor<T, Dim, Rank>&>::value> * = nullptr>
     tensor(_Tensor const& tensor_base)noexcept;
+
+    // _data is left uninitialised: the expression writes every entry, and a
+    // zero fill first is not always removed by the compiler
+    template<typename _Tensor,  std::enable_if_t<is_tensor_type<_Tensor>::value && detail::evaluate_writes_all<_Tensor, tensor<T, Dim, Rank>&>::value> * = nullptr>
+    tensor(_Tensor const& __tensor)noexcept{
+        static_assert(_Tensor::rank() == Rank,     "tensor::operator=(): non matching rank");
+        static_assert(_Tensor::dimension() == Dim, "tensor::operator=(): no matching dimensions");
+        check_size();
+        const_cast<_Tensor&>(__tensor).evaluate(*this);
+    }
 
     tensor(std::initializer_list<value_type> const& data)noexcept;
 
