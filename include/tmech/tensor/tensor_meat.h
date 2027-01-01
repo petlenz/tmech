@@ -129,40 +129,48 @@ tensor<T, Dim, Rank>::operator=(_Tensor && __tensor) noexcept{
     static_assert(TensorType::rank() == Rank,     "tensor::operator=(): non matching rank");
     static_assert(TensorType::dimension() == Dim, "tensor::operator=(): no matching dimensions");
 
-    TensorType _tensor{std::forward<_Tensor>(__tensor)};
+    // Tensors and adaptors are read in place; expressions get a local copy,
+    // since evaluate() may change them.
+    if constexpr (std::is_same_v<TensorType, tensor>) {
+        return this->operator=(static_cast<tensor const&>(__tensor));
+    } else if constexpr (detail::is_storage_tensor_v<TensorType>) {
+        return this->operator=(static_cast<tensor_base<TensorType> const&>(__tensor));
+    } else {
+        TensorType _tensor{std::forward<_Tensor>(__tensor)};
 
-    check_size();
-    if constexpr(::tmech_detail::is_detected<detail::has_evaluate, TensorType, decltype (*this)>::value){
-        _tensor.evaluate(*this);
-    }else{
-        if constexpr(::tmech_detail::is_detected<detail::has_evaluate, TensorType>::value){
-            _tensor.evaluate();
-        }
-
-        if constexpr (detail::is_direct_assignable_v<TensorType>) {
-#ifdef TMECH_HAS_XSIMD
-            if constexpr (detail::is_simd_assignable_v<TensorType, value_type>) {
-                using batch_type = xsimd::batch<value_type>;
-                constexpr std::size_t W = batch_type::size;
-                constexpr std::size_t vec_end = (Size / W) * W;
-                auto* dst = raw_data();
-                for (std::size_t i = 0; i < vec_end; i += W) {
-                    _tensor.batch_access(i).store_unaligned(dst + i);
-                }
-                for (std::size_t i = vec_end; i < Size; ++i) {
-                    dst[i] = _tensor.direct_access(i);
-                }
-            } else
-#endif
-            {
-                for (std::size_t i = 0; i < Size; ++i) {
-                    _data[i] = _tensor.direct_access(i);
-                }
+        check_size();
+        if constexpr(::tmech_detail::is_detected<detail::has_evaluate, TensorType, decltype (*this)>::value){
+            _tensor.evaluate(*this);
+        }else{
+            if constexpr(::tmech_detail::is_detected<detail::has_evaluate, TensorType>::value){
+                _tensor.evaluate();
             }
-        } else {
-            using meta_loop = detail::for_loop_t<rank()-1, Dim, detail::tree_node_count_v<TensorType>>;
-            auto func{[&](auto ...numbers){(*this)(numbers...) = _tensor(numbers...);}};
-            meta_loop::for_loop(func);
+
+            if constexpr (detail::is_direct_assignable_v<TensorType>) {
+#ifdef TMECH_HAS_XSIMD
+                if constexpr (detail::is_simd_assignable_v<TensorType, value_type>) {
+                    using batch_type = xsimd::batch<value_type>;
+                    constexpr std::size_t W = batch_type::size;
+                    constexpr std::size_t vec_end = (Size / W) * W;
+                    auto* dst = raw_data();
+                    for (std::size_t i = 0; i < vec_end; i += W) {
+                        _tensor.batch_access(i).store_unaligned(dst + i);
+                    }
+                    for (std::size_t i = vec_end; i < Size; ++i) {
+                        dst[i] = _tensor.direct_access(i);
+                    }
+                } else
+#endif
+                {
+                    for (std::size_t i = 0; i < Size; ++i) {
+                        _data[i] = _tensor.direct_access(i);
+                    }
+                }
+            } else {
+                using meta_loop = detail::for_loop_t<rank()-1, Dim, detail::tree_node_count_v<TensorType>>;
+                auto func{[&](auto ...numbers){(*this)(numbers...) = _tensor(numbers...);}};
+                meta_loop::for_loop(func);
+            }
         }
     }
     return *this;
