@@ -87,7 +87,7 @@ using tensor_types = ::testing::Types<
     tmech::tensor<double, 3, 2>, tmech::tensor<double, 3, 4>, tmech::tensor<float, 2, 2>,
     tmech::tensor<std::complex<double>, 3, 2>, tmech::tensor<double, 3, 1>,
     tmech::tensor<double, 3, 8>, tmech::tensor<double, 3, 9>>;
-TYPED_TEST_SUITE(TensorRawIo, tensor_types);
+TYPED_TEST_SUITE(TensorRawIo, tensor_types, );
 
 static_assert(!tmech::tensor<double, 3, 8>::dynamic_memory);
 static_assert(tmech::tensor<double, 3, 9>::dynamic_memory);
