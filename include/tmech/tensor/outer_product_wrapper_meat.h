@@ -52,6 +52,41 @@ struct outer_product_offsets<Dim, RankResult, sequence<Pos...>>
     }
 };
 
+// Offsets in an operand of the result entry p*Dim^Inner + m, split into the part of
+// the leading result indices (Outer, indexed by p) and of the trailing Inner ones (by m).
+template<std::size_t Dim, std::size_t RankResult, std::size_t Inner, bool Outer, std::size_t ...Pos>
+constexpr inline auto outer_product_make_split()noexcept{
+    constexpr std::size_t positions[]{Pos...};
+    constexpr std::size_t first_inner{RankResult - Inner};
+    constexpr std::size_t end{Outer ? first_inner : RankResult};
+    std::array<std::size_t, get_tensor_size<Dim, (Outer ? RankResult - Inner : Inner)>::size> offsets{};
+    for(std::size_t x{0}; x<offsets.size(); ++x){
+        std::size_t stride_operand{1};
+        for(std::size_t n{sizeof...(Pos)}; n-- > 0;){
+            if((positions[n] < first_inner) == Outer){
+                std::size_t stride{1};
+                for(std::size_t p{positions[n]+1}; p<end; ++p){
+                    stride *= Dim;
+                }
+                offsets[x] += (x / stride % Dim) * stride_operand;
+            }
+            stride_operand *= Dim;
+        }
+    }
+    return offsets;
+}
+
+template<std::size_t Dim, std::size_t RankResult, std::size_t Inner, typename _Sequence>
+struct outer_product_split;
+
+template<std::size_t Dim, std::size_t RankResult, std::size_t Inner, std::size_t ...Pos>
+struct outer_product_split<Dim, RankResult, Inner, sequence<Pos...>>
+{
+    static constexpr std::array<std::size_t, get_tensor_size<Dim, RankResult - Inner>::size> outer{outer_product_make_split<Dim, RankResult, Inner, true, Pos...>()};
+
+    static constexpr std::array<std::size_t, get_tensor_size<Dim, Inner>::size> inner{outer_product_make_split<Dim, RankResult, Inner, false, Pos...>()};
+};
+
 template <typename _LHS, typename _RHS, typename _SequenceLHS, typename _SequenceRHS>
 constexpr outer_product_wrapper<_LHS, _RHS, _SequenceLHS, _SequenceRHS>::outer_product_wrapper(data_type_LHS const& __lhs, data_type_RHS const& __rhs)noexcept:
     lhs(__lhs),
@@ -106,6 +141,12 @@ constexpr inline auto outer_product_row(_Row * const __row, _Entry const __lhs_e
     (outer_product_store<_Op>(__row[_Offsets::value[J]], __lhs_entry * __rhs_entries[J]), ...);
 }
 
+// One block of result entries in storage order, unrolled so the gather offsets are constants.
+template <typename _Op, typename _InnerLHS, typename _InnerRHS, typename _Row, typename _EntryLHS, typename _EntryRHS, std::size_t ...M>
+constexpr inline auto outer_product_block(_Row * const __row, _EntryLHS const* const __lhs, _EntryRHS const* const __rhs, std::index_sequence<M...>)noexcept{
+    (outer_product_store<_Op>(__row[M], __lhs[_InnerLHS::inner[M]] * __rhs[_InnerRHS::inner[M]]), ...);
+}
+
 template <typename _LHS, typename _RHS, typename _SequenceLHS, typename _SequenceRHS>
 template<typename _Op, typename _Result>
 constexpr inline auto outer_product_wrapper<_LHS, _RHS, _SequenceLHS, _SequenceRHS>::evaluate_flat(_Result & __result)noexcept{
@@ -123,19 +164,49 @@ constexpr inline auto outer_product_wrapper<_LHS, _RHS, _SequenceLHS, _SequenceR
     }
 
     auto * const result{__result.raw_data()};
-    for(std::size_t i{0}; i<offsets_lhs::size; ++i){
-        const auto lhs_entry{lhs.direct_access(i)};
-        auto * const row{result + offsets_lhs::value[i]};
-        if constexpr (offsets_rhs::contiguous()){
+    if constexpr (offsets_rhs::contiguous()){
+        for(std::size_t i{0}; i<offsets_lhs::size; ++i){
+            const auto lhs_entry{lhs.direct_access(i)};
+            auto * const row{result + offsets_lhs::value[i]};
             for(std::size_t j{0}; j<SizeRHS; ++j){
                 outer_product_store<_Op>(row[j], lhs_entry * rhs_entries[j]);
             }
-        }else if constexpr (SizeRHS <= TMECH_MAX_LOOP_UNROLL_SIZE){
-            // unrolled, so the permuted offsets are constants
-            outer_product_row<_Op, offsets_rhs>(row, lhs_entry, rhs_entries, std::make_index_sequence<SizeRHS>{});
-        }else{
-            for(std::size_t j{0}; j<SizeRHS; ++j){
-                outer_product_store<_Op>(row[offsets_rhs::value[j]], lhs_entry * rhs_entries[j]);
+        }
+    }else if constexpr (!std::is_void_v<_Op>){
+        // compound ops read the result anyway: one scattered row per lhs entry
+        // costs less here than the gathers below
+        for(std::size_t i{0}; i<offsets_lhs::size; ++i){
+            const auto lhs_entry{lhs.direct_access(i)};
+            auto * const row{result + offsets_lhs::value[i]};
+            if constexpr (SizeRHS <= TMECH_MAX_LOOP_UNROLL_SIZE){
+                // unrolled, so the permuted offsets are constants
+                outer_product_row<_Op, offsets_rhs>(row, lhs_entry, rhs_entries, std::make_index_sequence<SizeRHS>{});
+            }else{
+                for(std::size_t j{0}; j<SizeRHS; ++j){
+                    outer_product_store<_Op>(row[offsets_rhs::value[j]], lhs_entry * rhs_entries[j]);
+                }
+            }
+        }
+    }else{
+        // permuted assignment: write the result in storage order, one block of SizeRHS
+        // entries at a time, gathering from both operands; scattered stores do not vectorise
+        using entry_lhs = std::decay_t<decltype(lhs.direct_access(std::size_t{0}))>;
+        std::array<entry_lhs, offsets_lhs::size> lhs_entries{};
+        for(std::size_t i{0}; i<offsets_lhs::size; ++i){
+            lhs_entries[i] = lhs.direct_access(i);
+        }
+        using split_lhs = outer_product_split<dimension(), rank(), data_type_RHS::rank(), sequence_lhs>;
+        using split_rhs = outer_product_split<dimension(), rank(), data_type_RHS::rank(), sequence_rhs>;
+        for(std::size_t p{0}; p<split_lhs::outer.size(); ++p){
+            auto * const row{result + p * SizeRHS};
+            auto const * const lhs_block{lhs_entries.data() + split_lhs::outer[p]};
+            auto const * const rhs_block{rhs_entries.data() + split_rhs::outer[p]};
+            if constexpr (SizeRHS <= TMECH_MAX_LOOP_UNROLL_SIZE){
+                outer_product_block<_Op, split_lhs, split_rhs>(row, lhs_block, rhs_block, std::make_index_sequence<SizeRHS>{});
+            }else{
+                for(std::size_t m{0}; m<SizeRHS; ++m){
+                    outer_product_store<_Op>(row[m], lhs_block[split_lhs::inner[m]] * rhs_block[split_rhs::inner[m]]);
+                }
             }
         }
     }
