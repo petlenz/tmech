@@ -19,6 +19,7 @@
 #include <iostream>
 #include <iomanip>
 #include <array>
+#include <vector>
 #include <initializer_list>
 #include <algorithm>
 #include <numeric>

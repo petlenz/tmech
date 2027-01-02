@@ -1,8 +1,11 @@
 // Copyright (c) 2025-2026 Peter Lenz. BSD-3-Clause; see LICENSE.
 #include <tmech/tmech.h>
 #include <gtest/gtest.h>
+#include <array>
 #include <cmath>
+#include <cstring>
 #include <limits>
+#include <string>
 #include <vector>
 
 namespace {
@@ -446,4 +449,96 @@ TEST(SpectralNumerical, NonfiniteEntryInEveryPositionGivesNanEigenpairs) {
     check_nonfinite_positions<double, 3>();
     check_nonfinite_positions<float, 2>();
     check_nonfinite_positions<float, 3>();
+}
+
+namespace {
+// Log with arbitrary-order derivatives but no series traits or closed forms,
+// so only the generic divided-difference kernel applies.
+struct GenericLog {
+    template <typename T> T apply(T x) const { return std::log(x); }
+    template <typename T> T derivative(T x) const { return T(1)/x; }
+    template <typename T> T second_derivative(T x) const { return -T(1)/(x*x); }
+    template <typename T> T derivative(T x, std::size_t order) const {
+        T value{order % 2 == 1 ? T(1) : T(-1)};
+        for(std::size_t j{1}; j<order; ++j) value *= static_cast<T>(j);
+        return value/std::pow(x, static_cast<T>(order));
+    }
+};
+
+template <typename Value> std::vector<Value> identity_sample_points() {
+    std::vector<Value> points{Value(2), Value(3), Value(0.5), Value(1), Value(7.5), Value(1e-3), Value(1e3),
+        std::sqrt(Value(2)), std::sqrt(Value(3)), std::cbrt(Value(5)), std::sqrt(Value(10)), Value(3.14159265358979)};
+    for(std::size_t i{0}; i<301; ++i)
+        points.push_back(Value(1e-2)*std::pow(Value(1e4), static_cast<Value>(i)/Value(300)));
+    return points;
+}
+
+// confluent_derivative(f, x, n) and confluent_divided_difference(f, {x,...,x})
+// must agree bit for bit; returns the number of points where they differ.
+template <typename Value, typename Function>
+std::size_t confluent_identity_mismatches(Function const& function, std::size_t order, std::string& first) {
+    std::size_t mismatches{0};
+    for(const Value x: identity_sample_points<Value>()) {
+        const Value derivative{tmech::confluent_derivative(function, x, order)};
+        const Value difference{tmech::confluent_divided_difference(function, std::vector<Value>(order+1, x))};
+        if(std::memcmp(&derivative, &difference, sizeof(Value)) != 0 && mismatches++ == 0)
+            first = std::to_string(x);
+        // Above order two the equal-node value is the normalized derivative.
+        const Value normalized{order > 2 ? tmech::detail::isotropic_normalized_derivative(function, x, order) : derivative};
+        if(std::memcmp(&derivative, &normalized, sizeof(Value)) != 0 && mismatches++ == 0)
+            first = std::to_string(x) + " (normalized derivative)";
+    }
+    return mismatches;
+}
+
+template <typename Value> void check_confluent_identity() {
+    const auto check = [](auto function, char const* name) {
+        for(std::size_t order{0}; order<=6; ++order) {
+            std::string first;
+            const std::size_t mismatches{confluent_identity_mismatches<Value>(function, order, first)};
+            EXPECT_EQ(mismatches, 0u) << name << " (" << sizeof(Value) << "-byte) order " << order
+                                      << ", first at x = " << first;
+        }
+    };
+    check(tmech::isotropic_log{}, "log");
+    check(tmech::isotropic_exp{}, "exp");
+    check(tmech::isotropic_sqrt{}, "sqrt");
+    check(GenericLog{}, "generic log");
+}
+} // namespace
+
+TEST(SpectralNumerical, ConfluentDerivativeIsTheEqualNodeDividedDifferenceBitwise) {
+    check_confluent_identity<double>();
+    check_confluent_identity<float>();
+}
+
+namespace {
+// Equal nodes take the early return of the cluster series; orders above 15 use
+// heap nodes in confluent_derivative.
+template <typename Value, typename Function>
+void check_equal_node_series(Function const& function, char const* name) {
+    for(std::size_t order{3}; order<=18; ++order) {
+        std::size_t mismatches{0};
+        for(const Value x: identity_sample_points<Value>()) {
+            const std::vector<Value> points(order+1, x);
+            const auto series = tmech::detail::isotropic_cluster_series(function, points.data(), points.size());
+            ASSERT_TRUE(series.has_value()) << name << " order " << order << ", x = " << x;
+            const Value expected{tmech::detail::isotropic_normalized_derivative(function, x, order)};
+            const Value derivative{tmech::confluent_derivative(function, x, order)};
+            const Value difference{tmech::confluent_divided_difference(function, points)};
+            for(const Value value: {*series, derivative, difference})
+                mismatches += std::memcmp(&value, &expected, sizeof(Value)) != 0;
+        }
+        EXPECT_EQ(mismatches, 0u) << name << " (" << sizeof(Value) << "-byte) order " << order;
+    }
+}
+} // namespace
+
+TEST(SpectralNumerical, EqualNodeClusterSeriesIsBitwiseTheConfluentDerivative) {
+    check_equal_node_series<double>(tmech::isotropic_log{}, "log");
+    check_equal_node_series<double>(tmech::isotropic_exp{}, "exp");
+    check_equal_node_series<double>(tmech::isotropic_sqrt{}, "sqrt");
+    check_equal_node_series<float>(tmech::isotropic_log{}, "log");
+    check_equal_node_series<float>(tmech::isotropic_exp{}, "exp");
+    check_equal_node_series<float>(tmech::isotropic_sqrt{}, "sqrt");
 }

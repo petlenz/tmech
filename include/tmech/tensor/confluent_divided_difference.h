@@ -25,14 +25,6 @@ inline Value isotropic_scalar_derivative(Function const& function,
         throw std::invalid_argument("function does not provide higher scalar derivatives");
 }
 
-// [f; x, ..., x], with order + 1 equal points. Series traits supply
-// normalized recurrences that avoid an overflowing derivative and factorial.
-template <typename Function, typename Value>
-inline Value confluent_derivative(Function const& function, Value x,
-                                  std::size_t order) {
-    return detail::isotropic_normalized_derivative(function, x, order);
-}
-
 namespace detail {
 template <typename Function, typename Value>
 inline Value confluent_divided_difference_range(Function const& function,
@@ -45,7 +37,7 @@ inline Value confluent_divided_difference_range(Function const& function,
     const Value span = points[hi] - points[lo];
     const Value scale = std::max(std::abs(points[lo]), std::abs(points[hi]));
     if (span == Value{0} || std::abs(span) <= relative_tolerance * scale)
-        return confluent_derivative(function, points[lo]/Value(2)+points[hi]/Value(2), hi - lo);
+        return isotropic_normalized_derivative(function, points[lo]/Value(2)+points[hi]/Value(2), hi - lo);
     return (confluent_divided_difference_range(function, points, lo + 1, hi, relative_tolerance)
           - confluent_divided_difference_range(function, points, lo, hi - 1, relative_tolerance)) / span;
 }
@@ -59,6 +51,26 @@ inline Value sorted_confluent_divided_difference(Function const& function,
     return confluent_divided_difference_range(function, points, 0, count - 1, relative_tolerance);
 }
 } // namespace detail
+
+// [f; x, ..., x], with order + 1 equal points. It takes the path of
+// confluent_divided_difference, so both agree bit for bit, also with user
+// divided-difference traits. See docs/spectral-migration.md.
+template <typename Function, typename Value>
+inline Value confluent_derivative(Function const& function, Value x,
+                                  std::size_t order) {
+    if (order == 0) return function.apply(x);
+    // Equal nodes are already sorted: call the kernels without the sort.
+    if (order == 1) return isotropic_divided_difference_traits<Function>::first(function, x, x);
+    if (order == 2) return isotropic_divided_difference_traits<Function>::second(function, x, x, x);
+    constexpr std::size_t stack_points{16};
+    if (order < stack_points) {
+        std::array<Value, stack_points> points;
+        points.fill(x);
+        return detail::sorted_confluent_divided_difference(function, points.data(), order + 1);
+    }
+    const std::vector<Value> points(order + 1, x);
+    return detail::sorted_confluent_divided_difference(function, points.data(), points.size());
+}
 
 // Confluent (Hermite) divided difference for an array/vector of real points.
 // Sort a copy: callers' eigenpair order and cached data remain unchanged.

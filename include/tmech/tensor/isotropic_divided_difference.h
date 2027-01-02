@@ -112,6 +112,11 @@ inline std::optional<Value> isotropic_cluster_series([[maybe_unused]] Function c
         const Value radius{std::max(std::abs((points[0]-center)/scale),
                                     std::abs((points[count-1]-center)/scale))};
         if(!(radius <= traits::template radius<Value>(function))) return std::nullopt;
+        // Equal nodes: all offsets are zero, so the loop below would return the
+        // bare coefficient at its first term; skip the 64-term setup.
+        if(radius == Value(0) && finite_value(traits::template ratio<Value>(function, count-1)) &&
+           finite_value(traits::template ratio<Value>(function, count)))
+            return traits::template normalized_derivative<Value>(function, center, count-1);
         constexpr std::size_t terms{64};
         std::array<Value, terms+1> homogeneous{};
         homogeneous[0] = Value(1);
@@ -348,10 +353,16 @@ template <>
 struct isotropic_divided_difference_traits<detail::sqrt_> {
     template <typename Value>
     static Value first(detail::sqrt_ const&, Value a, Value b){
+        // Equal nodes: the same operations with one square root.
+        if(a == b){ const Value s{std::sqrt(a)}; return Value(1)/(s + s); }
         return Value(1)/(std::sqrt(a) + std::sqrt(b));
     }
     template <typename Value>
     static Value second(detail::sqrt_ const&, Value a, Value b, Value c){
+        if(a == c){
+            const Value s{std::sqrt(a)}, d{s+s};
+            return ((-Value(1)/d)/d)/d;
+        }
         const Value sa{std::sqrt(a)}, sb{std::sqrt(b)}, sc{std::sqrt(c)};
         return ((-Value(1)/(sa+sb))/(sb+sc))/(sa+sc);
     }

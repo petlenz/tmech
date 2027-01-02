@@ -84,3 +84,10 @@ default). A specialization of ``tmech::isotropic_series_traits<F>`` supplies
 the Taylor coefficients used for clustered nodes. The built-in log, exp and
 sqrt use both; their accuracy limits are documented in
 ``docs/spectral-migration.md``.
+
+``tmech::confluent_derivative(f, x, n)`` is ``[f; x, ..., x]`` with ``n + 1``
+equal points. It takes the same path as
+``tmech::confluent_divided_difference`` (including the traits above), so both
+return the same bits for finite ``x``. This holds for one tmech revision and
+one set of compiler flags, not under ``-ffast-math`` or between builds with
+different floating-point contraction (FMA) settings.
