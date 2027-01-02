@@ -172,35 +172,30 @@ size measurably.
 #### Clang
 
 At its default threshold, Clang does not inline the element-wise evaluation of
-larger expressions: it becomes a separate function that is called for every
-row. The result can be twice as slow as with GCC. Raise the inline threshold
-for the source files that contain the hot code, for example the material
-routines, and keep `TMECH_MAX_TREE_NODES_UNROLL` at its default:
+larger expressions. tmech therefore marks the tensor assignment and its loop
+helpers with `TMECH_FORCE_INLINE` (`always_inline` on Clang), so no inline
+threshold option is needed. For the tmech test suite this made the code 10%
+larger. To opt out, define the macro empty:
 
 ```cmake
-set_source_files_properties(material.cpp PROPERTIES
-    COMPILE_OPTIONS "-mllvm;-inline-threshold=1000")
+target_compile_definitions(your_target PRIVATE TMECH_FORCE_INLINE=)
 ```
 
-With a larger node limit the unrolled code is too big for this threshold, and
-the gain is lost unless the threshold is raised to about 5000. Avoid raising
-the threshold for the whole project: for the tmech test suite, a threshold of
-1000 made the code 1.5 times larger and the compile 1.5 to 1.8 times longer; a
-threshold of 2000 made the code 2.6 times larger and doubled the compile time.
+On other compilers the macro is empty by default. GCC inlines this path
+already; forcing it there made the test suite 27% larger and 70% slower to
+compile without a runtime gain.
 
 #### Example
 
 A compressible neo-Hookean update, the second Piola-Kirchhoff stress and the
 tangent from the deformation gradient, in ns per call (`-O3 -march=native`,
-GCC 13, Clang 18, AMD Ryzen 7 PRO 6850U):
+GCC 14, Clang 18, AMD Ryzen 7 PRO 6850U, shared machine with about 5% noise):
 
 | Version | GCC | Clang |
 |---|---:|---:|
-| Handwritten loops | 58 | 52 |
-| tmech, default options | 66 | 132 |
-| tmech, `TMECH_MAX_TREE_NODES_UNROLL=32` | 59 | 118 |
-| tmech, `-mllvm -inline-threshold=1000` | | 49 |
-| tmech, both | | 107 |
+| Handwritten loops | 66 | 60 |
+| tmech, default options | 74 | 64 |
+| tmech, `TMECH_MAX_TREE_NODES_UNROLL=32` | 72 | 51 |
 
 ## Quick start
 
