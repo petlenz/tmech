@@ -112,6 +112,11 @@ inline std::optional<Value> isotropic_cluster_series([[maybe_unused]] Function c
         const Value radius{std::max(std::abs((points[0]-center)/scale),
                                     std::abs((points[count-1]-center)/scale))};
         if(!(radius <= traits::template radius<Value>(function))) return std::nullopt;
+        // Equal nodes: all offsets are zero, so the loop below would return the
+        // bare coefficient at its first term; skip the 64-term setup.
+        if(radius == Value(0) && finite_value(traits::template ratio<Value>(function, count-1)) &&
+           finite_value(traits::template ratio<Value>(function, count)))
+            return traits::template normalized_derivative<Value>(function, center, count-1);
         constexpr std::size_t terms{64};
         std::array<Value, terms+1> homogeneous{};
         homogeneous[0] = Value(1);

@@ -483,6 +483,10 @@ std::size_t confluent_identity_mismatches(Function const& function, std::size_t 
         const Value difference{tmech::confluent_divided_difference(function, std::vector<Value>(order+1, x))};
         if(std::memcmp(&derivative, &difference, sizeof(Value)) != 0 && mismatches++ == 0)
             first = std::to_string(x);
+        // Above order two the equal-node value is the normalized derivative.
+        const Value normalized{order > 2 ? tmech::detail::isotropic_normalized_derivative(function, x, order) : derivative};
+        if(std::memcmp(&derivative, &normalized, sizeof(Value)) != 0 && mismatches++ == 0)
+            first = std::to_string(x) + " (normalized derivative)";
     }
     return mismatches;
 }
