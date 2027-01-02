@@ -1272,7 +1272,7 @@ struct loop;
 template<typename Func, std::size_t Size>
 struct loop<Func, Size, false>{
     template<typename LambdaFunc, typename ...Args>
-    static constexpr inline auto for_loop(LambdaFunc func, Args ... indices)noexcept{
+    TMECH_FORCE_INLINE static constexpr inline auto for_loop(LambdaFunc func, Args ... indices)noexcept{
         for(std::size_t i{0}; i<Size; ++i){
             Func::for_loop(func, indices..., i);
         }
@@ -1282,7 +1282,7 @@ struct loop<Func, Size, false>{
 template<std::size_t Size>
 struct loop<void, Size, false>{
     template<typename LambdaFunc, typename ...Args>
-    static constexpr inline auto for_loop(LambdaFunc func, Args ... indices)noexcept{
+    TMECH_FORCE_INLINE static constexpr inline auto for_loop(LambdaFunc func, Args ... indices)noexcept{
         for(std::size_t i{0}; i<Size; ++i){
             func(indices..., i);
         }
@@ -1293,11 +1293,11 @@ struct loop<void, Size, false>{
 template<typename Func, std::size_t Size>
 struct loop<Func, Size, true>{
     template<typename LambdaFunc, typename ...Args, std::size_t... Is>
-    static constexpr inline auto for_loop_impl(LambdaFunc func, std::index_sequence<Is...>, Args ... indices)noexcept{
+    TMECH_FORCE_INLINE static constexpr inline auto for_loop_impl(LambdaFunc func, std::index_sequence<Is...>, Args ... indices)noexcept{
         (Func::for_loop(func, indices..., Is), ...);
     }
     template<typename LambdaFunc, typename ...Args>
-    static constexpr inline auto for_loop(LambdaFunc func, Args ... indices)noexcept{
+    TMECH_FORCE_INLINE static constexpr inline auto for_loop(LambdaFunc func, Args ... indices)noexcept{
         for_loop_impl(func, std::make_index_sequence<Size>{}, indices...);
     }
 };
@@ -1305,11 +1305,11 @@ struct loop<Func, Size, true>{
 template<std::size_t Size>
 struct loop<void, Size, true>{
     template<typename LambdaFunc, typename ...Args, std::size_t... Is>
-    static constexpr inline auto for_loop_impl(LambdaFunc func, std::index_sequence<Is...>, Args ... indices)noexcept{
+    TMECH_FORCE_INLINE static constexpr inline auto for_loop_impl(LambdaFunc func, std::index_sequence<Is...>, Args ... indices)noexcept{
         (func(indices..., Is), ...);
     }
     template<typename LambdaFunc, typename ...Args>
-    static constexpr inline auto for_loop(LambdaFunc func, Args ... indices)noexcept{
+    TMECH_FORCE_INLINE static constexpr inline auto for_loop(LambdaFunc func, Args ... indices)noexcept{
         for_loop_impl(func, std::make_index_sequence<Size>{}, indices...);
     }
 };
