@@ -511,3 +511,34 @@ TEST(SpectralNumerical, ConfluentDerivativeIsTheEqualNodeDividedDifferenceBitwis
     check_confluent_identity<double>();
     check_confluent_identity<float>();
 }
+
+namespace {
+// Equal nodes take the early return of the cluster series; orders above 15 use
+// heap nodes in confluent_derivative.
+template <typename Value, typename Function>
+void check_equal_node_series(Function const& function, char const* name) {
+    for(std::size_t order{3}; order<=18; ++order) {
+        std::size_t mismatches{0};
+        for(const Value x: identity_sample_points<Value>()) {
+            const std::vector<Value> points(order+1, x);
+            const auto series = tmech::detail::isotropic_cluster_series(function, points.data(), points.size());
+            ASSERT_TRUE(series.has_value()) << name << " order " << order << ", x = " << x;
+            const Value expected{tmech::detail::isotropic_normalized_derivative(function, x, order)};
+            const Value derivative{tmech::confluent_derivative(function, x, order)};
+            const Value difference{tmech::confluent_divided_difference(function, points)};
+            for(const Value value: {*series, derivative, difference})
+                mismatches += std::memcmp(&value, &expected, sizeof(Value)) != 0;
+        }
+        EXPECT_EQ(mismatches, 0u) << name << " (" << sizeof(Value) << "-byte) order " << order;
+    }
+}
+} // namespace
+
+TEST(SpectralNumerical, EqualNodeClusterSeriesIsBitwiseTheConfluentDerivative) {
+    check_equal_node_series<double>(tmech::isotropic_log{}, "log");
+    check_equal_node_series<double>(tmech::isotropic_exp{}, "exp");
+    check_equal_node_series<double>(tmech::isotropic_sqrt{}, "sqrt");
+    check_equal_node_series<float>(tmech::isotropic_log{}, "log");
+    check_equal_node_series<float>(tmech::isotropic_exp{}, "exp");
+    check_equal_node_series<float>(tmech::isotropic_sqrt{}, "sqrt");
+}
