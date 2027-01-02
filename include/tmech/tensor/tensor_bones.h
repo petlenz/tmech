@@ -74,7 +74,7 @@ public:
       * `o = tmech::eval(s*o)`. Otherwise the result is wrong.
       */
     template<typename Derived>
-    constexpr inline auto const& operator=(tensor_base<Derived> const& tensor_base) noexcept;
+    TMECH_FORCE_INLINE constexpr inline auto const& operator=(tensor_base<Derived> const& tensor_base) noexcept;
 
     /**
       * \brief Assigns a tensor expression.
@@ -84,7 +84,7 @@ public:
       * `o = tmech::eval(s*o)`, otherwise the result is wrong.
       */
     template<typename _Tensor,  std::enable_if_t<is_tensor_type<typename std::decay<_Tensor>::type>::value> * = nullptr>
-    constexpr inline auto const& operator=(_Tensor && __tensor) noexcept;
+    TMECH_FORCE_INLINE constexpr inline auto const& operator=(_Tensor && __tensor) noexcept;
 
     template <typename _Tensor, std::enable_if_t<is_tensor_type<typename std::decay<_Tensor>::type>::value> * = nullptr>
     constexpr inline auto const& operator+=(_Tensor && __rhs) noexcept;

@@ -44,6 +44,18 @@
   #endif
 #endif
 
+// Forces inlining of the element-wise evaluation (tensor assignment and its loop helpers),
+// which Clang otherwise leaves out of line for larger expressions. Only Clang needs it:
+// GCC inlines this path already and got larger and slower to compile with it.
+// Define TMECH_FORCE_INLINE empty before including tmech to opt out.
+#if !defined(TMECH_FORCE_INLINE)
+  #if defined(__clang__)
+    #define TMECH_FORCE_INLINE __attribute__((always_inline))
+  #else
+    #define TMECH_FORCE_INLINE
+  #endif
+#endif
+
 // SIMD register width (bytes) for the current target architecture.
 // When xsimd is available, its architecture detection is authoritative
 // (xsimd.hpp is included in tmech.h before this header).
