@@ -59,8 +59,9 @@ template <typename Function, typename Value>
 inline Value confluent_derivative(Function const& function, Value x,
                                   std::size_t order) {
     if (order == 0) return function.apply(x);
-    if (order == 1) return detail::isotropic_first_dd(function, x, x);
-    if (order == 2) return detail::isotropic_second_dd(function, x, x, x);
+    // Equal nodes are already sorted: call the kernels without the sort.
+    if (order == 1) return isotropic_divided_difference_traits<Function>::first(function, x, x);
+    if (order == 2) return isotropic_divided_difference_traits<Function>::second(function, x, x, x);
     constexpr std::size_t stack_points{16};
     if (order < stack_points) {
         std::array<Value, stack_points> points;

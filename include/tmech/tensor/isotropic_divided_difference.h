@@ -353,10 +353,16 @@ template <>
 struct isotropic_divided_difference_traits<detail::sqrt_> {
     template <typename Value>
     static Value first(detail::sqrt_ const&, Value a, Value b){
+        // Equal nodes: the same operations with one square root.
+        if(a == b){ const Value s{std::sqrt(a)}; return Value(1)/(s + s); }
         return Value(1)/(std::sqrt(a) + std::sqrt(b));
     }
     template <typename Value>
     static Value second(detail::sqrt_ const&, Value a, Value b, Value c){
+        if(a == c){
+            const Value s{std::sqrt(a)}, d{s+s};
+            return ((-Value(1)/d)/d)/d;
+        }
         const Value sa{std::sqrt(a)}, sb{std::sqrt(b)}, sc{std::sqrt(c)};
         return ((-Value(1)/(sa+sb))/(sb+sc))/(sa+sc);
     }
